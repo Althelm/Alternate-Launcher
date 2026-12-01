@@ -1,0 +1,30 @@
+{
+  "name": "alternate-launcher",
+  "version": "1.0.0",
+  "description": "Alternate Launcher — Minecraft-лаунчер: версии, мастерская (Modrinth/CurseForge), друзья, быстрая игра, сборки из ZIP, аккаунты, настройки и кастомизация запуска.",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node scripts/embed-public.js && node server/index.js",
+    "dev": "node scripts/embed-public.js && node --watch server/index.js",
+    "embed": "node scripts/embed-public.js",
+    "logo": "node scripts/gen-logo.js",
+    "fonts": "node scripts/copy-fonts.js",
+    "build:exe": "node scripts/embed-public.js && node scripts/build-exe.js",
+    "build:linux": "node scripts/embed-public.js && node scripts/build-exe.js linux"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/manrope": "^5.3.0",
+    "@fontsource/unbounded": "^5.3.0",
+    "adm-zip": "^0.5.14",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "bun": "^1.4.5"
+  }
+}

@@ -1,0 +1,6 @@
+node_modules/
+.launcher/
+*.log
+.DS_Store
+server/embedded-public.js
+dist/
