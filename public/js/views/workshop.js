@@ -16,6 +16,10 @@ let tab = 'modrinth';
 let ptype = 'mod';
 let query = '';
 let target = 'game'; // 'game' | 'instances:<id>'
+let loader = '';      // '' | fabric | forge | quilt | neoforge
+let category = '';    // slug категории Modrinth
+let sort = 'downloads'; // relevance | downloads | follows | newest | updated
+let mrCategories = null; // кэш /v2/tag/category
 
 export async function render(root) {
   root.innerHTML = `
@@ -61,6 +65,21 @@ function drawSearch(root, body, source) {
         ${PROJECT_TYPES.map((t) => `<option value="${t.id}" ${t.id === ptype ? 'selected' : ''}>${t.label}</option>`).join('')}
       </select>
       <select class="input" id="s-ver"></select>
+      <select class="input" id="s-loader" title="Загрузчик">
+        <option value="">Любой загрузчик</option>
+        <option value="fabric" ${loader === 'fabric' ? 'selected' : ''}>Fabric</option>
+        <option value="forge" ${loader === 'forge' ? 'selected' : ''}>Forge</option>
+        <option value="quilt" ${loader === 'quilt' ? 'selected' : ''}>Quilt</option>
+        <option value="neoforge" ${loader === 'neoforge' ? 'selected' : ''}>NeoForge</option>
+      </select>
+      <select class="input" id="s-cat" title="Категория"><option value="">Любая категория</option></select>
+      <select class="input" id="s-sort" title="Сортировка">
+        <option value="downloads" ${sort === 'downloads' ? 'selected' : ''}>Популярные</option>
+        <option value="relevance" ${sort === 'relevance' ? 'selected' : ''}>По релевантности</option>
+        <option value="follows" ${sort === 'follows' ? 'selected' : ''}>По подпискам</option>
+        <option value="newest" ${sort === 'newest' ? 'selected' : ''}>Новые</option>
+        <option value="updated" ${sort === 'updated' ? 'selected' : ''}>Обновлённые</option>
+      </select>
       ${targetSelectHtml()}
       <span class="muted small" id="s-count"></span>
     </div>
@@ -68,22 +87,68 @@ function drawSearch(root, body, source) {
       <div class="banner">${ic('key')} <div><b>CurseForge API требует ключ.</b> Получите бесплатный ключ на
       <a href="https://console.curseforge.com" target="_blank" rel="noopener">console.curseforge.com</a>
       и вставьте его в <a href="#/settings">настройках</a>. Пока можно пользоваться Modrinth.</div></div>` : ''}
-    <div class="grid cols-3" id="s-results"><div class="muted">Начните вводить запрос…</div></div>`;
+    <div class="grid cols-3" id="s-results"><div class="muted">Загрузка…</div></div>`;
 
   const verSel = body.querySelector('#s-ver');
   const versions = [...new Set((S.manifest?.versions || []).filter((v) => v.type === 'release').map((v) => v.id))];
   verSel.innerHTML = `<option value="">Любая версия</option>` + versions.slice(0, 60).map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
   if (S.selectedVersion) verSel.value = versions.includes(S.selectedVersion) ? S.selectedVersion : '';
 
+  const loaderSel = body.querySelector('#s-loader');
+  const catSel = body.querySelector('#s-cat');
+  const sortSel = body.querySelector('#s-sort');
+  const syncFilters = () => {
+    const withLoader = ptype === 'mod' || ptype === 'modpack';
+    loaderSel.style.display = withLoader ? '' : 'none';
+    catSel.style.display = source === 'modrinth' ? '' : 'none';
+    if (!withLoader) loader = '';
+    if (source !== 'modrinth') category = '';
+  };
+
   body.querySelector('#s-q').oninput = debounce(() => {
     query = body.querySelector('#s-q').value.trim();
     doSearch(body, source);
   }, 350);
-  body.querySelector('#s-type').onchange = (e) => { ptype = e.target.value; doSearch(body, source); };
+  body.querySelector('#s-type').onchange = (e) => {
+    ptype = e.target.value;
+    category = '';
+    syncFilters();
+    if (source === 'modrinth') fillCategories(body);
+    doSearch(body, source);
+  };
   verSel.onchange = () => doSearch(body, source);
+  loaderSel.onchange = (e) => { loader = e.target.value; doSearch(body, source); };
+  catSel.onchange = (e) => { category = e.target.value; doSearch(body, source); };
+  sortSel.onchange = (e) => { sort = e.target.value; doSearch(body, source); };
   body.querySelector('#w-target').onchange = (e) => { target = e.target.value; };
 
-  if (query) doSearch(body, source);
+  syncFilters();
+  if (source === 'modrinth') fillCategories(body);
+  // Сразу показываем популярное (без запроса) — моды видны при открытии.
+  doSearch(body, source);
+}
+
+/** Категории Modrinth для выбранного типа проекта. */
+async function ensureCategories() {
+  if (mrCategories) return mrCategories;
+  try {
+    const r = await nf('https://api.modrinth.com/v2/tag/category');
+    mrCategories = r.ok ? r.json() : [];
+  } catch { mrCategories = []; }
+  return mrCategories || [];
+}
+
+async function fillCategories(body) {
+  const sel = body.querySelector('#s-cat');
+  if (!sel) return;
+  const list = await ensureCategories();
+  const mrType = (PROJECT_TYPES.find((x) => x.id === ptype) || {}).mr;
+  const opts = list
+    .filter((c) => c.project_type === mrType && !c.header)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'))
+    .map((c) => `<option value="${esc(c.slug)}" ${c.slug === category ? 'selected' : ''}>${esc(c.name)}</option>`)
+    .join('');
+  sel.innerHTML = `<option value="">Любая категория</option>` + opts;
 }
 
 async function doSearch(body, source) {
@@ -96,7 +161,10 @@ async function doSearch(body, source) {
       const t = PROJECT_TYPES.find((x) => x.id === ptype);
       const facets = [[`project_type:${t.mr}`]];
       if (ver) facets.push([`versions:${ver}`]);
-      const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(q)}&limit=24&facets=${encodeURIComponent(JSON.stringify(facets))}`;
+      if ((ptype === 'mod' || ptype === 'modpack') && loader) facets.push([`categories:${loader}`]);
+      if (category) facets.push([`categories:${category}`]);
+      const idx = sort && sort !== 'relevance' ? `&index=${sort}` : '';
+      const url = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(q)}&limit=24&facets=${encodeURIComponent(JSON.stringify(facets))}${idx}`;
       const r = await nf(url);
       if (!r.ok) throw new Error('Modrinth: HTTP ' + r.status);
       const data = r.json();
@@ -104,7 +172,7 @@ async function doSearch(body, source) {
       resEl.innerHTML = data.hits.map((h) => `
         <div class="card">
           <div class="row" style="gap:10px;align-items:flex-start">
-            ${h.icon_url ? `<img src="${esc(h.icon_url)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#222">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
+            ${h.icon_url ? `<img src="${esc(h.icon_url)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#eef0f4">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
             <div style="min-width:0">
               <h4>${esc(h.title)}</h4>
               <div class="sub">by ${esc((h.author || '').split(',').slice(0, 2).join(', '))}</div>
@@ -130,8 +198,11 @@ async function doSearch(body, source) {
       const t = PROJECT_TYPES.find((x) => x.id === ptype);
       const headers = {};
       if (S.settings.cfApiKey) headers['x-api-key'] = S.settings.cfApiKey;
-      const params = new URLSearchParams({ gameId: '432', classId: String(t.cfClass), pageSize: '24', sortField: '2', sortOrder: 'desc', searchFilter: q });
+      const CF_SORT = { relevance: 2, downloads: 6, follows: 2, newest: 11, updated: 3 };
+      const CF_LOADER = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 };
+      const params = new URLSearchParams({ gameId: '432', classId: String(t.cfClass), pageSize: '24', sortField: String(CF_SORT[sort] || 2), sortOrder: 'desc', searchFilter: q });
       if (ver) params.set('gameVersion', ver);
+      if ((ptype === 'mod' || ptype === 'modpack') && loader && CF_LOADER[loader]) params.set('modLoaderType', String(CF_LOADER[loader]));
       const url = `https://api.curseforge.com/v1/mods/search?${params}`;
       const r = await nf(url, { headers });
       if (!r.ok) throw new Error(r.status === 401 || r.status === 403
@@ -143,7 +214,7 @@ async function doSearch(body, source) {
       resEl.innerHTML = list.map((h) => `
         <div class="card">
           <div class="row" style="gap:10px;align-items:flex-start">
-            ${h.logo?.thumbnailUrl ? `<img src="${esc(h.logo.thumbnailUrl)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#222">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
+            ${h.logo?.thumbnailUrl ? `<img src="${esc(h.logo.thumbnailUrl)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#eef0f4">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
             <div style="min-width:0">
               <h4>${esc(h.name)}</h4>
               <div class="sub">by ${esc(h.author || '')}</div>
