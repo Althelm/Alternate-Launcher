@@ -1,0 +1,46 @@
+name: Release
+
+# Сборка бинарников и публикация ассетов релиза на GitHub.
+# Запускается по тегу v*: релиз создаётся/находится (draft), файлы заливаются,
+# затем релиз публикуется. Загрузка идёт с раннера GitHub — из песочницы
+# sandbox хост uploads.github.com недоступен.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Сборка EXE (Windows x64, cross-compile)
+        run: npm run build:exe
+
+      - name: Сборка Linux x64
+        run: npm run build:linux
+
+      - name: Публикация релиза с файлами
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Alternate Launcher ${TAG}" --generate-notes
+          fi
+          gh release upload "$TAG" dist/AlternateLauncher.exe dist/alternate-launcher --clobber
+          gh release edit "$TAG" --draft=false --latest
+          gh release view "$TAG" --json isDraft,assets -q '{draft: .isDraft, assets: [.assets[].name]}'
