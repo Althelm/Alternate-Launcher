@@ -2,6 +2,7 @@
 import { api, nf, downloadPlan, onWs, wsSend } from './net.js';
 import { S, loadManifest, fetchVersionJson, refreshInstalled, instanceById, setSelectedVersion } from './state.js';
 import { progressOverlay, openModal, toast, esc, fmtBytes } from './ui.js';
+import { ic } from './icons.js';
 
 /** Установка/допроверка файлов версии (loop prepare → download). */
 export async function ensureVersionFiles(versionId, opts = {}) {
@@ -109,7 +110,7 @@ export function openLogWindow(res) {
       const wrap = document.createElement('div');
       wrap.innerHTML = `
         <div class="row mb">
-          <span class="badge installed" data-status>▶ Запущено</span>
+          <span class="badge installed" data-status>${ic('play', 12)} Запущено</span>
           <span class="mono small muted" data-ver></span>
           <span class="spacer"></span>
           <button class="btn sm" data-copy>Копировать команду</button>
@@ -132,7 +133,7 @@ export function openLogWindow(res) {
   };
   const stopBtn = m.body.querySelector('[data-stop]');
   stopBtn.onclick = async () => {
-    try { await api('/api/launch/stop', { method: 'POST', body: { runId: res.runId } }); statusEl.textContent = '⏹ Останавливается…'; }
+    try { await api('/api/launch/stop', { method: 'POST', body: { runId: res.runId } }); statusEl.innerHTML = `${ic('clock')} Останавливается…`; }
     catch (e) { toast('Ошибка', e.message, 'err'); }
   };
 
@@ -159,7 +160,7 @@ export function openLogWindow(res) {
     else if (msg.e === 'lan') append(`[лаунчер] Обнаружен LAN-порт: ${msg.port}`);
     else if (msg.e === 'exit') {
       exited = true;
-      statusEl.textContent = msg.code === 0 ? '✔ Игра завершена (0)' : `✖ Выход с кодом ${msg.code}`;
+      statusEl.innerHTML = msg.code === 0 ? `${ic('check')} Игра завершена (0)` : `${ic('x')} Выход с кодом ${msg.code}`;
       statusEl.className = 'badge ' + (msg.code === 0 ? 'installed' : 'danger');
       stopBtn.disabled = true;
       append(`— Процесс завершён, код ${msg.code} —`);
@@ -178,7 +179,7 @@ export function openLogWindow(res) {
     }
     if (j.exitCode !== null && j.exitCode !== undefined && !exited) {
       exited = true;
-      statusEl.textContent = j.exitCode === 0 ? '✔ Игра завершена (0)' : `✖ Выход с кодом ${j.exitCode}`;
+      statusEl.innerHTML = j.exitCode === 0 ? `${ic('check')} Игра завершена (0)` : `${ic('x')} Выход с кодом ${j.exitCode}`;
       statusEl.className = 'badge ' + (j.exitCode === 0 ? 'installed' : 'danger');
       stopBtn.disabled = true;
     }

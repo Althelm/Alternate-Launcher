@@ -1,3 +1,4 @@
+import { ic } from './icons.js';
 // UI-хелперы: тосты, модалки, прогресс, подтверждения.
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -10,8 +11,9 @@ export function toast(title, text = '', kind = 'ok', ms = 4200) {
   const root = $('#toasts');
   const el = document.createElement('div');
   el.className = 'toast ' + (kind === 'ok' ? '' : kind);
-  el.innerHTML = `<div><b>${esc(title)}</b>${text ? `<div class="small muted">${esc(text)}</div>` : ''}</div>
-    <button class="t-close" title="Закрыть">✕</button>`;
+  el.innerHTML = `<div class="t-ic">${ic(kind === 'err' ? 'alert' : kind === 'warn' ? 'info' : 'check', 18)}</div>
+    <div class="t-body"><b>${esc(title)}</b>${text ? `<div class="small muted">${esc(text)}</div>` : ''}</div>
+    <button class="t-close" title="Закрыть">${ic('x', 16)}</button>`;
   el.querySelector('.t-close').onclick = () => el.remove();
   root.appendChild(el);
   if (ms > 0) setTimeout(() => el.remove(), ms);

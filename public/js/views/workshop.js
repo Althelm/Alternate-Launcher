@@ -2,13 +2,14 @@
 import { api, nf, downloadPlan, b64 } from '../net.js';
 import { S, refreshInstances } from '../state.js';
 import { esc, toast, fmtBytes, openModal, confirmDialog, debounce } from '../ui.js';
+import { ic } from '../icons.js';
 
 const PROJECT_TYPES = [
-  { id: 'mod', label: 'Моды', folder: 'mods', ext: 'jar', mr: 'mod', cfClass: 6, icon: '🧩' },
-  { id: 'resourcepack', label: 'Ресурспаки', folder: 'resourcepacks', ext: 'zip', mr: 'resourcepack', cfClass: 12, icon: '🎨' },
-  { id: 'datapack', label: 'Датапаки', folder: 'datapacks', ext: 'zip', mr: 'datapack', cfClass: 6945, icon: '📂' },
-  { id: 'shader', label: 'Шейдеры', folder: 'shaderpacks', ext: 'zip', mr: 'shader', cfClass: 6552, icon: '💡' },
-  { id: 'modpack', label: 'Модпаки', folder: '', ext: '', mr: 'modpack', cfClass: 4471, icon: '📦' },
+  { id: 'mod', label: 'Моды', folder: 'mods', ext: 'jar', mr: 'mod', cfClass: 6, icon: 'puzzle' },
+  { id: 'resourcepack', label: 'Ресурспаки', folder: 'resourcepacks', ext: 'zip', mr: 'resourcepack', cfClass: 12, icon: 'palette' },
+  { id: 'datapack', label: 'Датапаки', folder: 'datapacks', ext: 'zip', mr: 'datapack', cfClass: 6945, icon: 'folder' },
+  { id: 'shader', label: 'Шейдеры', folder: 'shaderpacks', ext: 'zip', mr: 'shader', cfClass: 6552, icon: 'bulb' },
+  { id: 'modpack', label: 'Модпаки', folder: '', ext: '', mr: 'modpack', cfClass: 4471, icon: 'package' },
 ];
 
 let tab = 'modrinth';
@@ -22,10 +23,10 @@ export async function render(root) {
       <div><h1>Мастерская</h1><p>Моды, ресурспаки, датапаки и шейдеры с Modrinth и CurseForge — или свой архив.</p></div>
     </div>
     <div class="tabs" id="w-tabs">
-      <button class="tab" data-tab="modrinth">🟩 Modrinth</button>
-      <button class="tab" data-tab="curseforge">🟧 CurseForge</button>
-      <button class="tab" data-tab="installed">📁 Установлено</button>
-      <button class="tab" data-tab="zip">📦 Установить из ZIP</button>
+      <button class="tab" data-tab="modrinth"><span class="dot mr"></span>Modrinth</button>
+      <button class="tab" data-tab="curseforge"><span class="dot cf"></span>CurseForge</button>
+      <button class="tab" data-tab="installed">${ic('folder')} Установлено</button>
+      <button class="tab" data-tab="zip">${ic('package')} Установить из ZIP</button>
     </div>
     <div id="w-body"></div>`;
 
@@ -36,8 +37,8 @@ export async function render(root) {
 function targetSelectHtml() {
   return `
     <select class="input" id="w-target" style="width:auto">
-      <option value="game" ${target === 'game' ? 'selected' : ''}>🌍 Основная папка</option>
-      ${S.instances.map((i) => `<option value="instances:${esc(i.id)}" ${target === `instances:${i.id}` ? 'selected' : ''}>📦 ${esc(i.name)}</option>`).join('')}
+      <option value="game" ${target === 'game' ? 'selected' : ''}>Основная папка</option>
+      ${S.instances.map((i) => `<option value="instances:${esc(i.id)}" ${target === `instances:${i.id}` ? 'selected' : ''}> ${esc(i.name)}</option>`).join('')}
     </select>`;
 }
 
@@ -57,14 +58,14 @@ function drawSearch(root, body, source) {
     <div class="toolbar">
       <input class="input" id="s-q" placeholder="Поиск ${source === 'modrinth' ? 'на Modrinth' : 'в CurseForge'}…">
       <select class="input" id="s-type">
-        ${PROJECT_TYPES.map((t) => `<option value="${t.id}" ${t.id === ptype ? 'selected' : ''}>${t.icon} ${t.label}</option>`).join('')}
+        ${PROJECT_TYPES.map((t) => `<option value="${t.id}" ${t.id === ptype ? 'selected' : ''}>${t.label}</option>`).join('')}
       </select>
       <select class="input" id="s-ver"></select>
       ${targetSelectHtml()}
       <span class="muted small" id="s-count"></span>
     </div>
     ${source === 'curseforge' && !S.settings.cfApiKey ? `
-      <div class="banner">🔑 <div><b>CurseForge API требует ключ.</b> Получите бесплатный ключ на
+      <div class="banner">${ic('key')} <div><b>CurseForge API требует ключ.</b> Получите бесплатный ключ на
       <a href="https://console.curseforge.com" target="_blank" rel="noopener">console.curseforge.com</a>
       и вставьте его в <a href="#/settings">настройках</a>. Пока можно пользоваться Modrinth.</div></div>` : ''}
     <div class="grid cols-3" id="s-results"><div class="muted">Начните вводить запрос…</div></div>`;
@@ -103,7 +104,7 @@ async function doSearch(body, source) {
       resEl.innerHTML = data.hits.map((h) => `
         <div class="card">
           <div class="row" style="gap:10px;align-items:flex-start">
-            ${h.icon_url ? `<img src="${esc(h.icon_url)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#222">` : `<div class="ico" style="width:44px;height:44px">🧩</div>`}
+            ${h.icon_url ? `<img src="${esc(h.icon_url)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#222">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
             <div style="min-width:0">
               <h4>${esc(h.title)}</h4>
               <div class="sub">by ${esc((h.author || '').split(',').slice(0, 2).join(', '))}</div>
@@ -111,7 +112,7 @@ async function doSearch(body, source) {
           </div>
           <div class="sub mt" style="min-height:34px">${esc((h.description || '').slice(0, 120))}${(h.description || '').length > 120 ? '…' : ''}</div>
           <div class="row" style="gap:6px;margin-top:8px">
-            <span class="badge">${Number(h.downloads || 0).toLocaleString('ru-RU')} ↓</span>
+            <span class="badge">${Number(h.downloads || 0).toLocaleString('ru-RU')} ${ic('download', 12)}</span>
             <span class="badge">${esc((h.versions || []).slice(-3).join(', '))}</span>
             <span class="badge ${h.project_type === 'mod' ? 'installed' : ''}">${esc(h.project_type)}</span>
           </div>
@@ -119,7 +120,7 @@ async function doSearch(body, source) {
             <button class="btn sm primary" data-install>Установить</button>
             <a class="btn sm ghost" href="https://modrinth.com/${esc(h.project_type)}/${esc(h.slug)}" target="_blank" rel="noopener">Открыть ↗</a>
           </div>
-        </div>`).join('') || `<div class="empty" style="grid-column:1/-1"><div class="e-ico">🔍</div><b>Ничего не найдено</b>Попробуйте другой запрос.</div>`;
+        </div>`).join('') || `<div class="empty" style="grid-column:1/-1"><div class="e-ico">${ic('search', 36)}</div><b>Ничего не найдено</b>Попробуйте другой запрос.</div>`;
 
       resEl.querySelectorAll('.card').forEach((card, i) => {
         card.querySelector('[data-install]').onclick = () => installModrinth(data.hits[i], body);
@@ -142,7 +143,7 @@ async function doSearch(body, source) {
       resEl.innerHTML = list.map((h) => `
         <div class="card">
           <div class="row" style="gap:10px;align-items:flex-start">
-            ${h.logo?.thumbnailUrl ? `<img src="${esc(h.logo.thumbnailUrl)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#222">` : `<div class="ico" style="width:44px;height:44px">🧩</div>`}
+            ${h.logo?.thumbnailUrl ? `<img src="${esc(h.logo.thumbnailUrl)}" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#222">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
             <div style="min-width:0">
               <h4>${esc(h.name)}</h4>
               <div class="sub">by ${esc(h.author || '')}</div>
@@ -150,7 +151,7 @@ async function doSearch(body, source) {
           </div>
           <div class="sub mt" style="min-height:34px">${esc((h.summary || '').slice(0, 120))}</div>
           <div class="row" style="gap:6px;margin-top:8px">
-            <span class="badge">${Number(h.downloadCount || 0).toLocaleString('ru-RU')} ↓</span>
+            <span class="badge">${Number(h.downloadCount || 0).toLocaleString('ru-RU')} ${ic('download', 12)}</span>
             <span class="badge">${esc((h.latestFilesIndexes || []).slice(-3).map((f) => f.gameVersion).join(', '))}</span>
           </div>
           <div class="card-actions">
@@ -185,7 +186,7 @@ async function chooseWorldFolder() {
       title: 'В какой мир поставить датапак?',
       body: `<div class="list">${worlds.map((w) => `
         <div class="list-item" style="cursor:pointer" data-w="${esc(w.folder)}">
-          <div class="ico">🌍</div>
+          <div class="ico">${ic('globe')}</div>
           <div class="grow"><div class="title">${esc(w.name)}</div>
             <div class="meta">${esc(w.folder)} · ${esc(w.root)}</div></div>
         </div>`).join('')}</div>`,
@@ -295,10 +296,10 @@ async function drawInstalled(root, body) {
     <div class="toolbar">
       ${targetSelectHtml()}
       <select class="input" id="i-folder" style="width:auto">
-        <option value="mods">🧩 mods</option>
-        <option value="resourcepacks">🎨 resourcepacks</option>
-        <option value="shaderpacks">💡 shaderpacks</option>
-        <option value="datapacks">📂 datapacks (уровень)</option>
+        <option value="mods"> mods</option>
+        <option value="resourcepacks"> resourcepacks</option>
+        <option value="shaderpacks"> shaderpacks</option>
+        <option value="datapacks"> datapacks (уровень)</option>
       </select>
       <span class="spacer"></span>
       <span class="muted small" id="i-count"></span>
@@ -320,7 +321,7 @@ async function drawInstalled(root, body) {
         const worlds = await api(`/api/fs/list?vpath=${encodeURIComponent((target.startsWith('instances:') ? target + '/game' : 'game') + '/saves')}`);
         listEl.innerHTML = `<div class="muted">Датапаки устанавливаются в мир. Выберите мир:</div>
           <div class="list mt">${worlds.entries.filter((w) => w.type === 'dir').map((w) => `
-            <div class="list-item"><div class="ico">🌍</div>
+            <div class="list-item"><div class="ico">${ic('globe')}</div>
               <div class="grow"><div class="title">${esc(w.name)}</div></div>
               <button class="btn sm" data-world="${esc(w.name)}">Открыть</button></div>`).join('') || '<div class="muted">Миров нет</div>'}</div>`;
         listEl.querySelectorAll('[data-world]').forEach((b) => b.onclick = async () => {
@@ -339,7 +340,7 @@ async function drawInstalled(root, body) {
   function showFiles(entries, vpath, listEl) {
     body.querySelector('#i-count').textContent = `${entries.length} файлов`;
     if (!entries.length) {
-      listEl.innerHTML = `<div class="empty"><div class="e-ico">📁</div><b>Пусто</b>Установите что-нибудь из Modrinth или CurseForge.</div>`;
+      listEl.innerHTML = `<div class="empty"><div class="e-ico">${ic('folder', 36)}</div><b>Пусто</b>Установите что-нибудь из Modrinth или CurseForge.</div>`;
       return;
     }
     listEl.innerHTML = entries.map((e) => {
@@ -347,13 +348,13 @@ async function drawInstalled(root, body) {
       const shown = e.name.replace(/\.disabled$/, '');
       return `
       <div class="list-item" data-name="${esc(e.name)}">
-        <div class="ico">${shown.endsWith('.jar') ? '🧩' : '📦'}</div>
+        <div class="ico">${shown.endsWith('.jar') ? ic('puzzle') : ic('package')}</div>
         <div class="grow">
           <div class="title">${esc(shown)} ${enabled ? '' : '<span class="badge danger">выкл</span>'}</div>
           <div class="meta">${e.sizeText || ''}</div>
         </div>
         <button class="btn sm" data-act="toggle">${enabled ? 'Выкл' : 'Вкл'}</button>
-        <button class="btn sm danger" data-act="del">🗑</button>
+        <button class="btn sm danger" data-act="del">ic('trash')</button>
       </div>`;
     }).join('');
 
@@ -383,7 +384,7 @@ async function drawZip(root, body) {
   body.innerHTML = `
     <div class="grid cols-2">
       <div class="panel">
-        <h3>📦 Установка сборки из ZIP</h3>
+        <h3>${ic('package')} Установка сборки из ZIP</h3>
         <p class="muted small">Лаунчер прочитает архив и определит формат:
           <b>Modrinth (.mrpack)</b>, <b>CurseForge</b>, <b>MultiMC/Prism</b>, <b>мир</b> или обычный набор файлов
           (mods/, resourcepacks/, config/…).</p>
@@ -394,8 +395,8 @@ async function drawZip(root, body) {
         <div class="field">
           <label>Куда устанавливать</label>
           <select class="input" id="zip-target">
-            <option value="game">🌍 Основная папка</option>
-            ${S.instances.map((i) => `<option value="instances:${esc(i.id)}">📦 Сборка: ${esc(i.name)}</option>`).join('')}
+            <option value="game">Основная папка</option>
+            ${S.instances.map((i) => `<option value="instances:${esc(i.id)}">Сборка: ${esc(i.name)}</option>`).join('')}
           </select>
         </div>
         <label class="check"><input type="checkbox" id="zip-newinst" checked> Создать новую сборку под эту сборку</label>
@@ -405,7 +406,7 @@ async function drawZip(root, body) {
         <div id="zip-result" class="mt"></div>
       </div>
       <div class="panel">
-        <h3>ℹ️ Что поддерживается</h3>
+        <h3>${ic('info')} Что поддерживается</h3>
         <ul class="muted" style="line-height:2;padding-left:18px;margin:0">
           <li><b>.mrpack</b> — скачивание файлов по индексу Modrinth + overrides</li>
           <li><b>CurseForge-сборка</b> — manifest.json, файлы через CurseForge API</li>

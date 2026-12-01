@@ -2,6 +2,7 @@
 import { api } from '../net.js';
 import { S, refreshSettings, setSelectedVersion } from '../state.js';
 import { esc, toast, openModal, confirmDialog } from '../ui.js';
+import { ic } from '../icons.js';
 
 let activeTab = 'presets';
 
@@ -15,9 +16,9 @@ export async function render(root) {
       <div><h1>Запуск</h1><p>Кастомизация входа в игру: свои аргументы JVM, обёртки (gamemoderun, prime-run…), пресеты и точная команда запуска.</p></div>
     </div>
     <div class="tabs" id="l-tabs">
-      <button class="tab" data-t="presets">🧬 Пресеты</button>
-      <button class="tab" data-t="args">⌨ Аргументы</button>
-      <button class="tab" data-t="cmd">🖥 Команда запуска</button>
+      <button class="tab" data-t="presets">${ic('grid')} Пресеты</button>
+      <button class="tab" data-t="args">${ic('terminal')} Аргументы</button>
+      <button class="tab" data-t="cmd">${ic('monitor')} Команда запуска</button>
     </div>
     <div id="l-body"></div>`;
 
@@ -48,14 +49,14 @@ async function drawPresets(body) {
         <div class="list mt" id="p-list">
           ${presets.length ? presets.map((p) => `
             <div class="list-item" data-id="${esc(p.id)}">
-              <div class="ico">${p.id === activeId ? '⚡' : '🧬'}</div>
+              <div class="ico">${p.id === activeId ? ic('zap') : ic('grid')}</div>
               <div class="grow">
                 <div class="title">${esc(p.name || 'Без имени')} ${p.id === activeId ? '<span class="badge installed">активен</span>' : ''}</div>
                 <div class="meta">${p.wrapper ? 'обёртка: ' + esc(p.wrapper) : ''} ${p.jvmArgs ? '· jvm: ' + esc(p.jvmArgs.slice(0, 40)) : ''}</div>
               </div>
               ${p.id !== activeId ? '<button class="btn sm" data-act="use">Включить</button>' : '<button class="btn sm ghost" data-act="off">Выключить</button>'}
-              <button class="btn sm" data-act="edit">⚙</button>
-              <button class="btn sm danger" data-act="del">🗑</button>
+              <button class="btn sm" data-act="edit">ic('settings')</button>
+              <button class="btn sm danger" data-act="del">ic('trash')</button>
             </div>`).join('') : '<div class="muted small">Пресетов нет. Создайте, чтобы раздельно настраивать запуск (например, «PVP», «Скринкаст», «Модпак»).</div>'}
         </div>
       </div>
@@ -207,7 +208,7 @@ function drawCmd(body) {
         <textarea class="input" id="c-out" rows="7" readonly placeholder="Нажмите «Показать»…"></textarea></div>
       <div class="row">
         <button class="btn" id="c-copy">Копировать</button>
-        <button class="btn" id="c-run">▶ Запустить с этими параметрами</button>
+        <button class="btn" id="c-run">${ic('play')} Запустить с этими параметрами</button>
         <span class="muted small" id="c-meta"></span>
       </div>
       <div class="hint mt">Команда учитывает активный пресет, настройки памяти, GC и аргументы версии. Реальные токены доступа заменены на <span class="mono">***</span> в логах, здесь показаны как есть — не публикуйте вывод.</div>

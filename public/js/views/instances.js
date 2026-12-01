@@ -3,6 +3,7 @@ import { api, nf, downloadPlan } from '../net.js';
 import { S, refreshInstances, setSelectedInstance, setSelectedVersion, instanceById } from '../state.js';
 import { esc, toast, fmtAgo, confirmDialog, openModal, progressOverlay } from '../ui.js';
 import { launchGame, ensureVersionInstalled, ensureVersionFiles } from '../play.js';
+import { ic } from '../icons.js';
 
 export async function render(root) {
   await refreshInstances();
@@ -10,7 +11,7 @@ export async function render(root) {
     <div class="view-head">
       <div><h1>Сборки</h1><p>Изолированные папки со своими модами, мирами и настройками. Импорт из ZIP любого формата.</p></div>
       <div class="actions">
-        <button class="btn" id="i-import">📦 Из ZIP</button>
+        <button class="btn" id="i-import">${ic('package')} Из ZIP</button>
         <button class="btn primary" id="i-create">+ Новая сборка</button>
       </div>
     </div>
@@ -22,7 +23,7 @@ export async function render(root) {
   function drawGrid() {
     if (!S.instances.length) {
       grid.innerHTML = `<div class="empty" style="grid-column:1/-1">
-        <div class="e-ico">📦</div><b>Сборок пока нет</b>
+        <div class="e-ico">${ic('package', 36)}</div><b>Сборок пока нет</b>
         Создайте пустую сборку или импортируйте ZIP (mrpack, CurseForge, MultiMC, мир, mods…).</div>`;
       return;
     }
@@ -30,7 +31,7 @@ export async function render(root) {
       <div class="card" data-id="${esc(i.id)}">
         <div class="row" style="gap:10px">
           <div class="ico" style="width:46px;height:46px;border-radius:11px;background:var(--panel3);display:flex;align-items:center;justify-content:center;font-size:20px;overflow:hidden">
-            ${i.icon ? `<img src="/api/instances/${esc(i.id)}/icon?t=${Date.now()}" onerror="this.remove()">` : '📦'}
+            ${i.icon ? `<img src="/api/instances/${esc(i.id)}/icon?t=${Date.now()}" onerror="this.remove()">` : ic('package')}
           </div>
           <div style="min-width:0;flex:1">
             <h4 style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.name)}</h4>
@@ -39,16 +40,16 @@ export async function render(root) {
           ${i.versionInstalled ? '<span class="badge installed">ok</span>' : '<span class="badge danger">нет версии</span>'}
         </div>
         <div class="row mt" style="gap:6px">
-          <span class="badge">🧩 ${i.mods}</span>
-          <span class="badge">🌍 ${i.worlds}</span>
+          <span class="badge">${ic('puzzle', 13)} ${i.mods}</span>
+          <span class="badge">${ic('globe', 13)} ${i.worlds}</span>
           <span class="badge">${fmtAgo(i.lastPlayed)}</span>
         </div>
         ${i.description ? `<div class="sub mt">${esc(i.description)}</div>` : ''}
         <div class="card-actions">
-          <button class="btn sm primary" data-act="play">▶ Играть</button>
+          <button class="btn sm primary" data-act="play">ic('play') Играть</button>
           <button class="btn sm" data-act="files">Файлы</button>
-          <button class="btn sm" data-act="edit">⚙</button>
-          <button class="btn sm danger" data-act="del">🗑</button>
+          <button class="btn sm" data-act="edit">ic('settings')</button>
+          <button class="btn sm danger" data-act="del">ic('trash')</button>
         </div>
       </div>`).join('');
 
@@ -158,11 +159,11 @@ async function openFiles(inst) {
     body: `
       <div class="toolbar">
         <select class="input" id="fl-sub" style="width:auto">
-          <option value="mods">🧩 mods</option>
-          <option value="resourcepacks">🎨 resourcepacks</option>
-          <option value="shaderpacks">💡 shaderpacks</option>
-          <option value="config">⚙️ config</option>
-          <option value="saves">🌍 saves</option>
+          <option value="mods">mods</option>
+          <option value="resourcepacks">resourcepacks</option>
+          <option value="shaderpacks">shaderpacks</option>
+          <option value="config">config</option>
+          <option value="saves">saves</option>
         </select>
         <span class="spacer"></span>
         <span class="muted small" id="fl-count"></span>
@@ -180,10 +181,10 @@ async function openFiles(inst) {
       m.body.querySelector('#fl-count').textContent = `${entries.length} записей`;
       listEl.innerHTML = entries.length ? entries.map((e) => `
         <div class="list-item">
-          <div class="ico">${e.type === 'dir' ? '📁' : e.name.endsWith('.jar') ? '🧩' : '📄'}</div>
+          <div class="ico">${e.type === 'dir' ? ic('folder') : e.name.endsWith('.jar') ? ic('puzzle') : ic('file')}</div>
           <div class="grow"><div class="title">${esc(e.name)}</div>
             <div class="meta">${e.sizeText || ''}</div></div>
-          ${e.type === 'file' ? `<button class="btn sm danger" data-del="${esc(e.path)}">🗑</button>` : ''}
+          ${e.type === 'file' ? `<button class="btn sm danger" data-del="${esc(e.path)}">${ic('trash')}</button>` : ''}
         </div>`).join('') : '<div class="muted small">Пусто.</div>';
       listEl.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
         const ok = await confirmDialog('Удалить?', b.dataset.del, { danger: true, okLabel: 'Удалить' });

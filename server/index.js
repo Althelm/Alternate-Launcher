@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { WebSocketServer } from 'ws';
 import {
-  ROOT, DATA, GAME_ROOT, INSTANCES, LOGS, UPLOADS, TMP,
+  ROOT, DATA, GAME_ROOT, INSTANCES, LOGS, UPLOADS, TMP, IS_COMPILED, PUBLIC_DIR,
   readJson, writeJson, formatBytes, formatUuid, offlineUuid, uid,
 } from './util.js';
 import {
@@ -675,10 +676,34 @@ app.get('/api/proxy', asyncRoute(async (req, res) => {
 }));
 
 // ---------- статика ----------
-app.use(express.static(path.join(ROOT, 'public'), { index: 'index.html', maxAge: '5m' }));
+// DEV: файлы из public/. EXE: встроенная карта (server/embedded-public.js).
+const embedded = await import('./embedded-public.js').catch(() => ({ EMBEDDED: {} }));
+const EMBEDDED = embedded.EMBEDDED || {};
+
+function sendEmbedded(res, rel) {
+  const f = EMBEDDED[rel];
+  if (!f) return false;
+  res.setHeader('Content-Type', f.t);
+  res.setHeader('Cache-Control', rel.endsWith('.html') ? 'no-cache' : 'public, max-age=300');
+  res.end(Buffer.from(f.d, 'base64'));
+  return true;
+}
+
+if (!IS_COMPILED) {
+  app.use(express.static(PUBLIC_DIR, { index: 'index.html', maxAge: '5m' }));
+}
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'Не найдено: ' + req.path });
-  res.sendFile(path.join(ROOT, 'public', 'index.html'));
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const hasExt = path.extname(req.path) !== '';
+  if (IS_COMPILED) {
+    const rel = req.path === '/' ? '/index.html' : req.path;
+    if (sendEmbedded(res, rel)) return;
+    if (!hasExt && sendEmbedded(res, '/index.html')) return; // SPA-фолбэк
+    return res.status(404).send('Not found');
+  }
+  if (hasExt) return res.status(404).send('Not found');
+  res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
 // ---------- HTTP + WS ----------
@@ -691,9 +716,41 @@ wss.on('connection', (ws) => {
   ws.on('error', () => wsClients.delete(ws));
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Alternate Launcher сервер: http://0.0.0.0:${PORT}`);
-  console.log(`Игровая папка: ${gameDir()}`);
-  const j = findJava();
-  console.log(j ? `Java: ${j.path} (major ${j.major})` : 'Java не найдена — установите её и укажите в настройках');
+// Лог старта: в файл (в GUI-EXE stdout нет) + в консоль, если она есть.
+function log(...args) {
+  try { fs.appendFileSync(path.join(LOGS, 'server.log'), new Date().toISOString() + ' ' + args.join(' ') + '\n'); } catch {}
+  try { console.log(...args); } catch {}
+}
+
+function openBrowser(url) {
+  if (process.env.AL_NO_BROWSER) return;
+  try {
+    const cmd = process.platform === 'win32' ? 'cmd'
+      : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    const a = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+    spawn(cmd, a, { detached: true, stdio: 'ignore' }).unref();
+  } catch { /* нет браузера — не страшно */ }
+}
+
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE') {
+    // Уже запущен — просто открываем его в браузере.
+    openBrowser(`http://localhost:${PORT}/`);
+    process.exit(0);
+  }
+  log('server error:', e && e.message);
+  process.exit(1);
 });
+
+server.listen(PORT, '0.0.0.0', () => {
+  const url = `http://localhost:${PORT}/`;
+  log(`Alternate Launcher: ${url} (data: ${DATA}${IS_COMPILED ? ', exe' : ', dev'})`);
+  const j = findJava();
+  log(j ? `Java: ${j.path} (major ${j.major})` : 'Java не найдена — установите её и укажите в настройках');
+  // EXE при двойном клике сам открывает интерфейс в браузере.
+  if (IS_COMPILED) openBrowser(url);
+  else if (process.env.AL_OPEN_BROWSER) openBrowser(url);
+});
+
+process.on('uncaughtException', (e) => log('uncaught:', e && e.stack || e));
+process.on('unhandledRejection', (e) => log('unhandled:', e && e.stack || e));

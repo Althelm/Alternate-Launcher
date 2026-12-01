@@ -2,6 +2,7 @@
 import { api } from '../net.js';
 import { S, refreshSettings } from '../state.js';
 import { esc, toast, confirmDialog, fmtBytes } from '../ui.js';
+import { ic } from '../icons.js';
 
 export async function render(root) {
   const st = S.settings;
@@ -21,7 +22,7 @@ export async function render(root) {
 
     <div class="grid cols-2">
       <div class="panel">
-        <h3>☕ Java</h3>
+        <h3>${ic('terminal')} Java</h3>
         <div class="field">
           <label>Путь к java (пусто = автопоиск)</label>
           <div class="row">
@@ -32,7 +33,7 @@ export async function render(root) {
         </div>
         <div class="hint">Для версий 1.20.5+ нужна Java 21, для 1.18–1.20.4 — Java 17, для 1.17 — 16, для 1.16 и старше — 8.</div>
 
-        <h3 class="mt">💾 Память (JVM)</h3>
+        <h3 class="mt">${ic('drive')} Память (JVM)</h3>
         <div class="field">
           <label>Минимум: <b id="s-minv">${st.memory.min}</b> МБ</label>
           <input type="range" id="s-min" min="256" max="${Math.min(maxAllowed, 16384)}" step="128" value="${st.memory.min}">
@@ -50,7 +51,7 @@ export async function render(root) {
       </div>
 
       <div class="panel">
-        <h3>🎮 Игра</h3>
+        <h3>${ic('gamepad')} Игра</h3>
         <div class="field">
           <label>Папка игры (пусто = .launcher/game)</label>
           <input class="input" id="s-gamedir" value="${esc(st.gameDir || '')}" placeholder="${esc(info.gameDir)}">
@@ -67,7 +68,7 @@ export async function render(root) {
         <label class="check mb"><input type="checkbox" id="s-close" ${st.closeAfterLaunch ? 'checked' : ''}> Закрывать лаунчер после запуска игры</label>
         <label class="check mb"><input type="checkbox" id="s-snaps" ${st.showSnapshots ? 'checked' : ''}> Показывать снапшоты в списке версий</label>
 
-        <h3 class="mt">♻️ Сборщик мусора</h3>
+        <h3 class="mt">${ic('refresh')} Сборщик мусора</h3>
         <select class="input" id="s-gc">
           <option value="default" ${st.gc === 'default' ? 'selected' : ''}>Стандартный (G1, безопасный)</option>
           <option value="aikar" ${st.gc === 'aikar' ? 'selected' : ''}>Aikar's (максимум FPS, 1.17+ / Java 17+)</option>
@@ -76,7 +77,7 @@ export async function render(root) {
       </div>
 
       <div class="panel">
-        <h3>🔑 API и доступ</h3>
+        <h3>${ic('key')} API и доступ</h3>
         <div class="field">
           <label>CurseForge API-ключ</label>
           <input class="input" id="s-cf" value="${esc(st.cfApiKey || '')}" placeholder="бесплатный ключ с console.curseforge.com" type="password">
@@ -90,7 +91,7 @@ export async function render(root) {
       </div>
 
       <div class="panel">
-        <h3>🎨 Внешний вид</h3>
+        <h3>${ic('palette')} Внешний вид</h3>
         <div class="field">
           <label>Акцентный цвет</label>
           <div class="row">
@@ -118,7 +119,7 @@ export async function render(root) {
     </div>
 
     <div class="panel mt">
-      <h3>💾 Хранилище</h3>
+      <h3>ic('box') Хранилище</h3>
       <div class="row">
         <div><div class="muted small">Папка данных</div><div class="mono">${esc(info.dataDir)}</div></div>
         <div><div class="muted small">Папка игры</div><div class="mono">${esc(info.gameDir)}</div></div>

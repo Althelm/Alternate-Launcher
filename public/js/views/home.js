@@ -3,6 +3,7 @@ import { api, nf } from '../net.js';
 import { S, setSelectedVersion, setSelectedInstance, activeAccount, instanceById } from '../state.js';
 import { esc, toast, fmtAgo, fmtBytes } from '../ui.js';
 import { launchGame } from '../play.js';
+import { ic } from '../icons.js';
 
 export async function render(root) {
   const acc = activeAccount();
@@ -13,18 +14,19 @@ export async function render(root) {
 
   root.innerHTML = `
     <div class="hero" style="background-image:url('/assets/hero.jpg')">
-      <h1>ALTERNATE <span>LAUNCHER</span></h1>
+      <h1 class="sr-only">Alternate Launcher</h1>
+      <img class="hero-logo" src="/assets/logo.svg" alt="Alternate Launcher" width="430">
       <p class="sub">${esc(S.settings.launcherSubtitle || 'Твой вход в мир Minecraft: версии, моды, сборки, друзья — всё в одном месте.')}</p>
       <div class="play-row">
-        <button class="btn-play" id="play-btn">Играть</button>
+        <button class="btn-play" id="play-btn">${ic('play', 20)} Играть</button>
         <select class="select-pill" id="play-version" title="Версия">
           ${versions.length ? versions.map((v) =>
             `<option value="${esc(v.id)}" ${v.id === S.selectedVersion ? 'selected' : ''}>${esc(v.id)}${v.inheritsFrom ? ' · ' + esc(v.inheritsFrom) : ''}</option>`).join('')
           : '<option value="">— версии не установлены —</option>'}
         </select>
         <select class="select-pill" id="play-instance" title="Сборка / папка">
-          <option value="" ${!S.selectedInstance ? 'selected' : ''}>🌍 Основная папка</option>
-          ${S.instances.map((i) => `<option value="${esc(i.id)}" ${i.id === S.selectedInstance ? 'selected' : ''}>📦 ${esc(i.name)} · ${esc(i.version)}</option>`).join('')}
+          <option value="" ${!S.selectedInstance ? 'selected' : ''}>Основная папка</option>
+          ${S.instances.map((i) => `<option value="${esc(i.id)}" ${i.id === S.selectedInstance ? 'selected' : ''}>${esc(i.name)} · ${esc(i.version)}</option>`).join('')}
         </select>
         <div class="chip" style="cursor:default" title="Аккаунт">
           <span class="avatar"></span> ${esc(acc ? acc.name : 'нет аккаунта')}
@@ -32,9 +34,9 @@ export async function render(root) {
       </div>
     </div>
 
-    ${!javaOk ? `<div class="banner">☕ <div><b>Java не найдена.</b> Лаунчер не сможет запустить игру. <a href="#/settings">Указать путь к Java →</a></div></div>` : ''}
-    ${!versions.length ? `<div class="banner info">📦 <div><b>Версии не установлены.</b> <a href="#/versions">Выбрать и установить версию →</a></div></div>` : ''}
-    ${!acc ? `<div class="banner info">👤 <div><b>Нет аккаунта.</b> <a href="#/accounts">Добавить оффлайн или официальный аккаунт →</a></div></div>` : ''}
+    ${!javaOk ? `<div class="banner">${ic('terminal')} <div><b>Java не найдена.</b> Лаунчер не сможет запустить игру. <a href="#/settings">Указать путь к Java →</a></div></div>` : ''}
+    ${!versions.length ? `<div class="banner info">${ic('package')} <div><b>Версии не установлены.</b> <a href="#/versions">Выбрать и установить версию →</a></div></div>` : ''}
+    ${!acc ? `<div class="banner info">${ic('user')} <div><b>Нет аккаунта.</b> <a href="#/accounts">Добавить оффлайн или официальный аккаунт →</a></div></div>` : ''}
 
     <div class="quick-stats">
       <div class="stat click" data-go="#/versions"><div class="k">Версии</div><div class="v">${versions.length}</div></div>
@@ -45,31 +47,31 @@ export async function render(root) {
 
     <div class="grid cols-2 mt">
       <div class="panel">
-        <h3>⚡ Быстрая игра</h3>
+        <h3>${ic('zap')} Быстрая игра</h3>
         ${recent.length ? `<div class="list">${recent.slice(0, 5).map((h) => `
           <div class="list-item">
-            <div class="ico">${h.type === 'world' ? '🌍' : h.type === 'server' ? '🌐' : '📦'}</div>
+            <div class="ico">${h.type === 'world' ? ic('globe') : h.type === 'server' ? ic('server') : ic('package')}</div>
             <div class="grow">
               <div class="title">${esc(h.label)}</div>
               <div class="meta">${esc(h.detail || '')} · ${fmtAgo(h.at)}</div>
             </div>
-            <button class="btn sm" data-replay='${esc(JSON.stringify(h.launch || {}))}'>▶</button>
+            <button class="btn sm" data-replay='${esc(JSON.stringify(h.launch || {}))}'>${ic('play')}</button>
           </div>`).join('')}</div>`
-        : `<div class="empty"><div class="e-ico">⚡</div><b>Пока пусто</b>Запустите мир или сервер — он появится здесь.</div>`}
+        : `<div class="empty"><div class="e-ico">${ic('zap', 36)}</div><b>Пока пусто</b>Запустите мир или сервер — он появится здесь.</div>`}
         <div class="mt"><a href="#/quickplay" class="small">Все миры и серверы →</a></div>
       </div>
 
       <div class="panel">
-        <h3>🛠 Быстрый доступ</h3>
+        <h3>${ic('grid')} Быстрый доступ</h3>
         <div class="list">
           <div class="list-item" data-go="#/workshop" style="cursor:pointer">
-            <div class="ico">🏪</div><div class="grow"><div class="title">Мастерская</div>
+            <div class="ico">${ic('store')}</div><div class="grow"><div class="title">Мастерская</div>
             <div class="meta">Моды и ресурспаки с Modrinth и CurseForge</div></div> ›</div>
           <div class="list-item" data-go="#/launchcfg" style="cursor:pointer">
-            <div class="ico">⚙️</div><div class="grow"><div class="title">Кастомизация запуска</div>
+            <div class="ico">${ic('settings')}</div><div class="grow"><div class="title">Кастомизация запуска</div>
             <div class="meta">JVM-аргументы, обёртки, пресеты, команда</div></div> ›</div>
           <div class="list-item" data-go="#/accounts" style="cursor:pointer">
-            <div class="ico">👤</div><div class="grow"><div class="title">Аккаунты и скины</div>
+            <div class="ico">${ic('user')}</div><div class="grow"><div class="title">Аккаунты и скины</div>
             <div class="meta">${S.accounts.length} аккаунтов · смена и загрузка скина</div></div> ›</div>
         </div>
       </div>

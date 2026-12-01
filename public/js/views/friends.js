@@ -3,6 +3,7 @@ import { api, onWs, wsSend } from '../net.js';
 import { S, refreshFriends, setSelectedVersion, loadManifest, installedVersion } from '../state.js';
 import { esc, toast, openModal, fmtAgo } from '../ui.js';
 import { launchGame } from '../play.js';
+import { ic } from '../icons.js';
 
 let unsub = null;
 let selected = null;      // выбранный пеер/друг
@@ -20,12 +21,12 @@ export async function render(root) {
   root.innerHTML = `
     <div class="view-head">
       <div><h1>Друзья</h1><p>Заходите к друзьям в мир: между лаунчерами открывается прямое локальное соединение (WebRTC), а адрес мира передаётся в игру.</p></div>
-      <div class="actions"><button class="btn" id="f-refresh">↻ Обновить</button></div>
+      <div class="actions"><button class="btn" id="f-refresh">${ic('refresh')} Обновить</button></div>
     </div>
 
     <div class="grid cols-2 mb">
       <div class="panel">
-        <h3>🔑 Ваш код друга</h3>
+        <h3>${ic('key')} Ваш код друга</h3>
         <div class="code-box" id="f-code" title="Нажмите, чтобы скопировать">${esc(S.friendsCode || '…')}</div>
         <div class="hint mt">Друг добавляет вас по этому коду, когда оба лаунчера в сети.</div>
         <div class="row mt">
@@ -34,7 +35,7 @@ export async function render(root) {
         </div>
       </div>
       <div class="panel">
-        <h3>🌐 Сейчас в сети</h3>
+        <h3>${ic('wifi')} Сейчас в сети</h3>
         <div class="list" id="f-peers"><div class="muted small">Подключение…</div></div>
         <div class="hint mt">Ваш статус: ${S.wsOpen ? '<b class="accent">в сети</b>' : '<b class="danger-txt">нет связи с хабом</b>'}</div>
       </div>
@@ -42,13 +43,13 @@ export async function render(root) {
 
     <div class="friends-layout">
       <div class="panel" style="padding:14px">
-        <h3 style="margin-bottom:10px">👥 Список друзей</h3>
+        <h3 style="margin-bottom:10px">${ic('users')} Список друзей</h3>
         <div class="list" id="f-list"></div>
         <div class="mt" id="f-reqs"></div>
       </div>
       <div class="panel chat-panel" id="f-chat">
         <div class="muted" style="margin:auto;text-align:center">
-          <div style="font-size:36px">💬</div>Выберите друга, чтобы написать сообщение или пригласить в мир
+          <div>${ic('message', 36)}</div>Выберите друга, чтобы написать сообщение или пригласить в мир
         </div>
       </div>
     </div>`;
@@ -94,7 +95,7 @@ function drawLists(root) {
   const others = S.peers.filter((p) => p.code !== S.friendsCode);
   peersEl.innerHTML = others.length ? others.map((p) => `
     <div class="list-item">
-      <div class="ico">🟢</div>
+      <div class="ico"><span class="dot on"></span></div>
       <div class="grow"><div class="title">${esc(p.name)}</div><div class="meta">${esc(p.code)}</div></div>
       <button class="btn sm" data-peer="${esc(p.id)}">Написать</button>
     </div>`).join('') : `<div class="muted small">Никого, кроме вас. Попросите друга открыть Alternate Launcher.</div>`;
@@ -108,11 +109,11 @@ function drawLists(root) {
   const friends = S.friends || [];
   listEl.innerHTML = friends.length ? friends.map((f) => `
     <div class="list-item" data-fid="${esc(f.id)}" style="cursor:pointer">
-      <div class="ico">${f.online ? '🟢' : '⚪'}</div>
+      <div class="ico"><span class="dot ${f.online ? 'on' : 'off'}"></span></div>
       <div class="grow"><div class="title">${esc(f.name)}</div>
         <div class="meta">${f.online ? 'в сети' : 'не в сети'} · видели ${fmtAgo(f.lastSeen || f.addedAt)}</div></div>
     </div>`).join('') : `
-    <div class="empty" style="padding:26px 14px"><div class="e-ico">👥</div>
+    <div class="empty" style="padding:26px 14px"><div class="e-ico">${ic('users', 36)}</div>
       <b>Друзей пока нет</b>Добавьте по коду слева.</div>`;
 
   listEl.querySelectorAll('[data-fid]').forEach((el) => el.onclick = () => {
@@ -308,13 +309,13 @@ function renderChat(root, f) {
 
   panel.innerHTML = `
     <div class="chat-head">
-      <div class="ico" style="width:36px;height:36px;border-radius:9px;background:var(--panel3);display:flex;align-items:center;justify-content:center">${online ? '🟢' : '⚪'}</div>
+      <div class="ico" style="width:36px;height:36px;border-radius:9px;background:var(--panel3);display:flex;align-items:center;justify-content:center">${online ? '<span class="dot on"></span>' : '<span class="dot off"></span>'}</div>
       <div class="grow">
         <div class="title"><b>${esc(f.name)}</b></div>
         <div class="meta small muted">${p2p ? 'прямое P2P-соединение' : online ? 'через хаб (P2P подключается…)' : 'не в сети'}</div>
       </div>
-      <button class="btn sm primary" id="c-invite" ${online ? '' : 'disabled'} title="Пригласить в свой мир">🌍 В мир</button>
-      <button class="btn sm danger" id="c-del" title="Удалить из друзей">🗑</button>
+      <button class="btn sm primary" id="c-invite" ${online ? '' : 'disabled'} title="Пригласить в свой мир">${ic('globe')} В мир</button>
+      <button class="btn sm danger" id="c-del" title="Удалить из друзей">${ic('trash')}</button>
     </div>
     <div class="chat-log" id="c-log">
       ${msgs.map((m) => m.who === 'sys'
@@ -328,7 +329,7 @@ function renderChat(root, f) {
     </div>
     <div class="chat-input">
       <input class="input" id="c-text" placeholder="${online ? 'Сообщение…' : 'друг не в сети'}" ${online ? '' : 'disabled'}>
-      <button class="btn primary" id="c-send" ${online ? '' : 'disabled'}>➤</button>
+      <button class="btn primary" id="c-send" ${online ? '' : 'disabled'} title="Отправить">${ic('send')}</button>
     </div>`;
 
   const log = panel.querySelector('#c-log');
@@ -363,7 +364,7 @@ function renderChat(root, f) {
 function inviteCardHtml(p) {
   return `
     <div class="invite-card">
-      <b>🌍 Приглашение в мир</b>
+      <b>${ic('globe')} Приглашение в мир</b>
       <div class="small mt">${esc(p.worldName || 'Мир')} · адрес <b class="mono">${esc(p.host)}:${esc(p.port)}</b></div>
       <div class="small muted">Версия: ${esc(p.version || '?')}</div>
       <div class="row mt">
@@ -420,7 +421,7 @@ async function openInviteModal(f) {
         if (!/^\d{2,5}$/.test(port)) throw new Error('Укажите корректный порт (2–5 цифр)');
         const payload = { host, port: Number(port), worldName, version };
         const via = sendTo(f.id, { type: 'invite', payload, fromName: 'вы' });
-        pushChat(f.id, { who: 'me', text: `🌍 Приглашение: ${worldName || 'мир'} ${host}:${port}` });
+        pushChat(f.id, { who: 'me', text: `Приглашение: ${worldName || 'мир'} ${host}:${port}` });
         close();
         renderChat(document.getElementById('view'), f);
         toast('Приглашение отправлено', `через ${via === 'p2p' ? 'прямой канал' : 'хаб'}`);

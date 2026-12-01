@@ -3,6 +3,7 @@ import { api } from '../net.js';
 import { S, setSelectedVersion, setSelectedInstance } from '../state.js';
 import { esc, toast, fmtAgo, confirmDialog, openModal } from '../ui.js';
 import { launchGame } from '../play.js';
+import { ic } from '../icons.js';
 
 export async function render(root) {
   root.innerHTML = `
@@ -41,50 +42,50 @@ export async function render(root) {
   body.innerHTML = `
     <div class="grid cols-2">
       <div class="panel">
-        <h3>🌍 Миры (${worlds.length})</h3>
+        <h3>${ic('globe')} Миры (${worlds.length})</h3>
         <div class="list" id="q-worlds">
           ${worlds.length ? worlds.map((w) => `
             <div class="list-item">
-              <div class="ico">🌍</div>
+              <div class="ico">ic('globe')</div>
               <div class="grow">
                 <div class="title">${esc(w.name)}</div>
                 <div class="meta">${esc(w.version || '')} · ${esc(w.folder)} · ${esc(w.mtimeText || '')}</div>
               </div>
               <button class="btn sm primary" data-world="${esc(w.key)}">Играть</button>
             </div>`).join('') : `
-            <div class="empty"><div class="e-ico">🌍</div><b>Миров нет</b>Создайте мир в игре или установите архив мира из ZIP.</div>`}
+            <div class="empty"><div class="e-ico">${ic('globe', 36)}</div><b>Миров нет</b>Создайте мир в игре или установите архив мира из ZIP.</div>`}
         </div>
       </div>
 
       <div class="panel">
-        <h3>🌐 Серверы (${servers.length})</h3>
+        <h3>${ic('server')} Серверы (${servers.length})</h3>
         <div class="list" id="q-servers">
           ${servers.length ? servers.map((s) => `
             <div class="list-item">
-              <div class="ico">${s.source === 'servers.dat' ? '📋' : '⭐'}</div>
+              <div class="ico">${s.source === 'servers.dat' ? ic('clipboard') : ic('star')}</div>
               <div class="grow">
                 <div class="title">${esc(s.name || s.address)}</div>
                 <div class="meta mono">${esc(s.address)}</div>
               </div>
-              ${s.id ? `<button class="btn sm ghost" data-del="${esc(s.id)}">🗑</button>` : ''}
+              ${s.id ? `<button class="btn sm ghost" data-del="${esc(s.id)}">${ic('trash')}</button>` : ''}
               <button class="btn sm primary" data-srv="${esc(s.address)}">Играть</button>
             </div>`).join('') : `
-            <div class="empty"><div class="e-ico">🌐</div><b>Серверов нет</b>Добавьте свой или зайдите в игру на сервер — он появится здесь.</div>`}
+            <div class="empty"><div class="e-ico">${ic('server', 36)}</div><b>Серверов нет</b>Добавьте свой или зайдите в игру на сервер — он появится здесь.</div>`}
         </div>
       </div>
     </div>
 
     <div class="panel mt">
-      <h3>⏱ Недавние запуски (${history.length})</h3>
+      <h3>ic('box') Недавние запуски (${history.length})</h3>
       <div class="list" id="q-hist">
         ${history.length ? history.map((h) => `
           <div class="list-item">
-            <div class="ico">${h.type === 'world' ? '🌍' : h.type === 'server' ? '🌐' : '📦'}</div>
+            <div class="ico">${h.type === 'world' ? ic('globe') : h.type === 'server' ? ic('server') : ic('package')}</div>
             <div class="grow">
               <div class="title">${esc(h.label)}</div>
               <div class="meta">${esc(h.detail || '')} · ${fmtAgo(h.at)}</div>
             </div>
-            <button class="btn sm" data-again="${esc(JSON.stringify(h.launch || {}))}">▶ Ещё раз</button>
+            <button class="btn sm" data-again="${esc(JSON.stringify(h.launch || {}))}">ic('play') Ещё раз</button>
           </div>`).join('') : '<div class="muted small">Пока ни одного запуска.</div>'}
       </div>
     </div>`;

@@ -3,6 +3,7 @@ import { api, nf } from '../net.js';
 import { S, loadManifest, fetchVersionJson, refreshInstalled, setSelectedVersion } from '../state.js';
 import { esc, toast, fmtBytes, openModal, confirmDialog, debounce } from '../ui.js';
 import { ensureVersionInstalled, ensureVersionFiles } from '../play.js';
+import { ic } from '../icons.js';
 
 let filter = 'all';
 let query = '';
@@ -12,7 +13,7 @@ export async function render(root) {
     <div class="view-head">
       <div><h1>Версии</h1><p>Все официальные версии: релизы, снапшоты, беты и альфы — от самых первых до последних.</p></div>
       <div class="actions">
-        <button class="btn" id="v-refresh">↻ Обновить список</button>
+        <button class="btn" id="v-refresh">${ic('refresh')} Обновить список</button>
       </div>
     </div>
     <div class="banner info" id="v-loading">Загрузка манифеста версий Mojang…</div>
@@ -70,7 +71,7 @@ export async function render(root) {
       const typeLabel = t === 'release' ? 'релиз' : t === 'snapshot' ? 'снапшот' : 'старая';
       return `
       <div class="list-item" data-id="${esc(v.id)}">
-        <div class="ico">${t === 'release' ? '🟢' : t === 'snapshot' ? '🧪' : '📜'}</div>
+        <div class="ico">${t === 'release' ? ic('check') : t === 'snapshot' ? ic('flask') : ic('book')}</div>
         <div class="grow">
           <div class="title">${esc(v.id)} ${inst ? '<span class="badge installed">установлена</span>' : ''}
             <span class="badge ${t}">${typeLabel}</span>
@@ -80,9 +81,9 @@ export async function render(root) {
           <div class="meta">sha1: ${esc((v.sha1 || '').slice(0, 12))}… · ${new Date(v.time).toLocaleDateString('ru-RU')}</div>
         </div>
         <div class="row" style="gap:6px">
-          ${inst ? `<button class="btn sm" data-act="play">▶ Играть</button>` : `<button class="btn sm primary" data-act="install">Установить</button>`}
-          ${inst ? `<button class="btn sm" data-act="loader" title="Fabric/Quilt">🧩</button>` : ''}
-          ${inst ? `<button class="btn sm ghost" data-act="del" title="Удалить">🗑</button>` : ''}
+          ${inst ? `<button class="btn sm" data-act="play">ic('play') Играть</button>` : `<button class="btn sm primary" data-act="install">Установить</button>`}
+          ${inst ? `<button class="btn sm" data-act="loader" title="Fabric/Quilt">ic('puzzle')</button>` : ''}
+          ${inst ? `<button class="btn sm ghost" data-act="del" title="Удалить">ic('trash')</button>` : ''}
         </div>
       </div>`;
     }).join('') + (rows.length > 400 ? `<div class="muted small" style="padding:10px">Показаны первые 400 из ${rows.length}. Уточните поиск.</div>` : '');
@@ -165,7 +166,7 @@ async function openLoaderModal(vanillaId) {
     m.body.innerHTML = `
       <div class="grid cols-2">
         <div class="panel">
-          <h3>🧵 Fabric</h3>
+          <h3>${ic('layers')} Fabric</h3>
           <div class="field"><label>Версия Fabric</label>
             <select class="input" id="fab-ver">
               ${fabric.slice(0, 40).map((f, i) => `<option value="${esc(f.version)}" ${f.stable && i === 0 ? 'selected' : ''}>${esc(f.version)}${f.stable ? ' (stable)' : ''}</option>`).join('')}
@@ -173,7 +174,7 @@ async function openLoaderModal(vanillaId) {
           <button class="btn primary" id="fab-go" ${latestFabric ? '' : 'disabled'}>Установить Fabric</button>
         </div>
         <div class="panel">
-          <h3>🧶 Quilt</h3>
+          <h3>${ic('grid')} Quilt</h3>
           <div class="field"><label>Версия Quilt</label>
             <select class="input" id="q-ver">
               ${quilt.length ? quilt.slice(0, 30).map((q) => `<option value="${esc(q.version)}">${esc(q.version)}</option>`).join('') : '<option value="">недоступно</option>'}

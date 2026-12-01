@@ -2,6 +2,7 @@
 import { api, nf, b64 } from '../net.js';
 import { S, refreshAccounts } from '../state.js';
 import { esc, toast, openModal, confirmDialog } from '../ui.js';
+import { ic } from '../icons.js';
 
 export async function render(root) {
   await refreshAccounts();
@@ -10,7 +11,7 @@ export async function render(root) {
       <div><h1>Аккаунты</h1><p>Оффлайн-ники или официальный вход через Microsoft/Mojang (связь с серверами Mojang), загрузка скина.</p></div>
       <div class="actions">
         <button class="btn" id="a-offline">+ Оффлайн</button>
-        <button class="btn primary" id="a-ms">◉ Войти через Microsoft</button>
+        <button class="btn primary" id="a-ms">${ic('shield')} Войти через Microsoft</button>
       </div>
     </div>
     <div class="grid cols-2" id="a-list"></div>`;
@@ -23,7 +24,7 @@ export async function render(root) {
 function draw(root) {
   const list = root.querySelector('#a-list');
   if (!S.accounts.length) {
-    list.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="e-ico">👤</div>
+    list.innerHTML = `<div class="empty" style="grid-column:1/-1"><div class="e-ico">${ic('user', 36)}</div>
       <b>Аккаунтов нет</b>Добавьте оффлайн-ник или войдите официально через Microsoft.</div>`;
     return;
   }
@@ -33,8 +34,8 @@ function draw(root) {
     <div class="card" data-id="${esc(a.id)}">
       <div class="row">
         <div class="skin-preview" style="width:74px;height:124px">
-          <img src="/api/skins/${encodeURIComponent(a.uuid)}?t=${a.lastUsed || 0}" alt=""
-               onerror="this.replaceWith(Object.assign(document.createElement('div'),{textContent:'🧍',style:'font-size:44px'}))">
+          <div class="ph-ico">${ic('user', 44)}</div>
+          <img src="/api/skins/${encodeURIComponent(a.uuid)}?t=${a.lastUsed || 0}" alt="" onerror="this.remove()">
         </div>
         <div style="flex:1;min-width:0">
           <div class="row"><h4 style="margin:0">${esc(a.name)}</h4>
@@ -48,8 +49,8 @@ function draw(root) {
       </div>
       <div class="card-actions">
         ${!active ? '<button class="btn sm primary" data-act="use">Выбрать</button>' : ''}
-        <label class="btn sm">🖼 Скин<input type="file" accept="image/png" data-act="skin" hidden></label>
-        ${a.type === 'microsoft' ? '<button class="btn sm" data-act="refresh">↻ Токен</button>' : ''}
+        <label class="btn sm">${ic('image')} Скин<input type="file" accept="image/png" data-act="skin" hidden></label>
+        ${a.type === 'microsoft' ? `<button class="btn sm" data-act="refresh">${ic('refresh')} Токен</button>` : ''}
         <button class="btn sm danger" data-act="del">Удалить</button>
       </div>
     </div>`;
@@ -75,7 +76,7 @@ function draw(root) {
         draw(root);
       } catch (err) {
         toast('Не удалось обновить', err.message, 'err', 8000);
-        btn.disabled = false; btn.textContent = '↻ Токен';
+        btn.disabled = false; btn.innerHTML = `${ic('refresh')} Токен`;
       }
     });
     card.querySelector('[data-act="del"]')?.addEventListener('click', async () => {

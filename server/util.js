@@ -1,13 +1,30 @@
 // Общие утилиты сервера: пути, хеши, JSON-хранилища.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let __dir = '';
+try { __dir = path.dirname(fileURLToPath(import.meta.url)); } catch { /* compiled */ }
 
-export const ROOT = path.resolve(__dirname, '..');
-export const DATA = path.join(ROOT, '.launcher');        // всё состояние лаунчера
+// DEV: исходники лежат рядом (server/../public). Скомпилированный EXE: public встроен
+// в бандл (server/embedded-public.js), рядом файловой системы UI нет.
+const DEV_ROOT = __dir ? path.resolve(__dir, '..') : '';
+export const PUBLIC_DIR = DEV_ROOT ? path.join(DEV_ROOT, 'public') : '';
+export const IS_COMPILED = globalThis.__BUNDLED__ === true ||
+  !PUBLIC_DIR || !fs.existsSync(PUBLIC_DIR);
+
+export const ROOT = IS_COMPILED ? path.dirname(process.execPath || DEV_ROOT || '.') : DEV_ROOT;
+
+// Данные: в EXE — профиль пользователя (%APPDATA%/AlternateLauncher), в DEV — .launcher рядом.
+export const DATA = process.env.ALTERNATE_LAUNCHER_HOME || (
+  IS_COMPILED
+    ? (process.platform === 'win32'
+        ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'AlternateLauncher')
+        : path.join(os.homedir(), '.alternate-launcher'))
+    : path.join(DEV_ROOT, '.launcher')
+);
 export const GAME_ROOT = path.join(DATA, 'game');        // глобальная игровая папка (.minecraft)
 export const INSTANCES = path.join(DATA, 'instances');   // сборки
 export const CACHE = path.join(DATA, 'cache');
