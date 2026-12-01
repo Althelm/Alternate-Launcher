@@ -4,6 +4,7 @@ import { S, setSelectedVersion, setSelectedInstance } from '../state.js';
 import { esc, toast, fmtAgo, confirmDialog, openModal } from '../ui.js';
 import { launchGame } from '../play.js';
 import { ic } from '../icons.js';
+import { px } from '../pixel-icons.js';
 
 export async function render(root) {
   root.innerHTML = `
@@ -42,11 +43,11 @@ export async function render(root) {
   body.innerHTML = `
     <div class="grid cols-2">
       <div class="panel">
-        <h3>${ic('globe')} Миры (${worlds.length})</h3>
+        <h3>${px('globe', 18)} Миры (${worlds.length})</h3>
         <div class="list" id="q-worlds">
           ${worlds.length ? worlds.map((w) => `
             <div class="list-item">
-              <div class="ico">ic('globe')</div>
+              <div class="ico">${ic('globe')}</div>
               <div class="grow">
                 <div class="title">${esc(w.name)}</div>
                 <div class="meta">${esc(w.version || '')} · ${esc(w.folder)} · ${esc(w.mtimeText || '')}</div>
@@ -58,7 +59,7 @@ export async function render(root) {
       </div>
 
       <div class="panel">
-        <h3>${ic('server')} Серверы (${servers.length})</h3>
+        <h3>${px('server', 18)} Серверы (${servers.length})</h3>
         <div class="list" id="q-servers">
           ${servers.length ? servers.map((s) => `
             <div class="list-item">
@@ -76,7 +77,7 @@ export async function render(root) {
     </div>
 
     <div class="panel mt">
-      <h3>ic('box') Недавние запуски (${history.length})</h3>
+      <h3>${ic('clock')} Недавние запуски (${history.length})</h3>
       <div class="list" id="q-hist">
         ${history.length ? history.map((h) => `
           <div class="list-item">
@@ -85,7 +86,7 @@ export async function render(root) {
               <div class="title">${esc(h.label)}</div>
               <div class="meta">${esc(h.detail || '')} · ${fmtAgo(h.at)}</div>
             </div>
-            <button class="btn sm" data-again="${esc(JSON.stringify(h.launch || {}))}">ic('play') Ещё раз</button>
+            <button class="btn sm" data-again="${esc(JSON.stringify(h.launch || {}))}">${ic('play')} Ещё раз</button>
           </div>`).join('') : '<div class="muted small">Пока ни одного запуска.</div>'}
       </div>
     </div>`;

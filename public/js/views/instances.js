@@ -4,6 +4,7 @@ import { S, refreshInstances, setSelectedInstance, setSelectedVersion, instanceB
 import { esc, toast, fmtAgo, confirmDialog, openModal, progressOverlay } from '../ui.js';
 import { launchGame, ensureVersionInstalled, ensureVersionFiles } from '../play.js';
 import { ic } from '../icons.js';
+import { px } from '../pixel-icons.js';
 
 export async function render(root) {
   await refreshInstances();
@@ -23,7 +24,7 @@ export async function render(root) {
   function drawGrid() {
     if (!S.instances.length) {
       grid.innerHTML = `<div class="empty" style="grid-column:1/-1">
-        <div class="e-ico">${ic('package', 36)}</div><b>Сборок пока нет</b>
+        <div class="e-ico">${px('pack', 40)}</div><b>Сборок пока нет</b>
         Создайте пустую сборку или импортируйте ZIP (mrpack, CurseForge, MultiMC, мир, mods…).</div>`;
       return;
     }
@@ -46,10 +47,11 @@ export async function render(root) {
         </div>
         ${i.description ? `<div class="sub mt">${esc(i.description)}</div>` : ''}
         <div class="card-actions">
-          <button class="btn sm primary" data-act="play">ic('play') Играть</button>
+          <button class="btn sm primary" data-act="play">${ic('play')} Играть</button>
           <button class="btn sm" data-act="files">Файлы</button>
-          <button class="btn sm" data-act="edit">ic('settings')</button>
-          <button class="btn sm danger" data-act="del">ic('trash')</button>
+          <button class="btn sm" data-act="export" title="Экспорт сборки в ZIP">${ic('download')} Экспорт</button>
+          <button class="btn sm" data-act="edit">${ic('settings')}</button>
+          <button class="btn sm danger" data-act="del">${ic('trash')}</button>
         </div>
       </div>`).join('');
 
@@ -63,6 +65,9 @@ export async function render(root) {
         } catch (err) { if (err.message !== 'Отменено') toast('Ошибка', err.message, 'err', 8000); }
       };
       card.querySelector('[data-act="files"]').onclick = () => openFiles(inst);
+      card.querySelector('[data-act="export"]').onclick = () => {
+        window.open('/api/instances/' + encodeURIComponent(id) + '/export', '_blank');
+      };
       card.querySelector('[data-act="edit"]').onclick = () => openEdit(inst);
       card.querySelector('[data-act="del"]').onclick = async (e) => {
         e.stopPropagation();

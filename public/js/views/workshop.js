@@ -354,7 +354,7 @@ async function drawInstalled(root, body) {
           <div class="meta">${e.sizeText || ''}</div>
         </div>
         <button class="btn sm" data-act="toggle">${enabled ? 'Выкл' : 'Вкл'}</button>
-        <button class="btn sm danger" data-act="del">ic('trash')</button>
+        <button class="btn sm danger" data-act="del">${ic('trash')}</button>
       </div>`;
     }).join('');
 

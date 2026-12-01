@@ -9,6 +9,7 @@ import AdmZip from 'adm-zip';
 import { GAME_ROOT, LOGS, parseJavaMajor, formatUuid, offlineUuid } from './util.js';
 import { gameDir, resolveVirtual, existsBatch } from './fsapi.js';
 import { state, pushHistory, getInstance } from './store.js';
+import { bundledJavas, javaForMajor } from './java.js';
 
 const LAUNCHER_NAME = 'alternate-launcher';
 const LAUNCHER_VERSION = '1.0.0';
@@ -279,9 +280,18 @@ function evalArgValue(arg, features) {
   return null;
 }
 
-export function findJava() {
+/**
+ * Поиск Java. С `wantMajor` — сначала точная сборка (в т.ч. скачанная
+ * лаунчером в DATA/java), затем совпадение по пути, иначе любая рабочая.
+ */
+export function findJava(wantMajor = 0) {
+  if (wantMajor) {
+    const b = javaForMajor(wantMajor);
+    if (b) return { path: b.path, major: b.major, raw: 'bundled', bundled: true };
+  }
   const candidates = [];
   if (state.settings.javaPath) candidates.push(state.settings.javaPath);
+  for (const j of bundledJavas()) candidates.push(j.path);
   if (process.env.JAVA_HOME) {
     candidates.push(path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java'));
   }
@@ -315,6 +325,7 @@ export function findJava() {
   }
 
   const seen = new Set();
+  let firstAny = null;
   for (const c of candidates) {
     if (!c || seen.has(c)) continue;
     seen.add(c);
@@ -325,9 +336,13 @@ export function findJava() {
     const text = (r.stderr || '') + (r.stdout || '');
     if (r.error || !/version/.test(text)) continue;
     const major = parseJavaMajor(text);
-    if (major) return { path: c, major, raw: text.split('\n')[0].replace(/^.*"(.*?)"$/, '$1') };
+    if (!major) continue;
+    const hit = { path: c, major, raw: text.split('\n')[0].replace(/^.*"(.*?)"$/, '$1') };
+    if (wantMajor && major === Number(wantMajor)) return hit;
+    if (!firstAny) firstAny = hit;
+    if (!wantMajor) return hit; // прежнее поведение: первая рабочая
   }
-  return null;
+  return firstAny;
 }
 
 export async function buildCommand(opts) {
@@ -401,7 +416,8 @@ export async function buildCommand(opts) {
   const gcArgs = gcFlags(state.settings.gc);
 
   const mem = state.settings.memory || { min: 1024, max: 4096 };
-  const javaBin = preset.javaPath || findJava()?.path || 'java';
+  const needJava = requiredJava(v);
+  const javaBin = preset.javaPath || findJava(needJava)?.path || 'java';
 
   const argv = [];
   argv.push(`-Xms${Math.max(64, Number(mem.min) || 1024)}M`);

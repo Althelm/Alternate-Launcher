@@ -1,13 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 278 240" role="img" aria-label="Alternate Launcher">
-  <title>Alternate Launcher</title>
-  <!-- основной диагональный штрих -->
-  <path fill="#FFFFFF" d="M139 0 H203 L65 240 H0 Z"/>
-  <!-- сгиб: светло-голубой треугольник -->
-  <path fill="#BAE6FC" d="M203 0 L243 141 H193 L164 67 Z"/>
-  <!-- сгиб: лепесток снизу -->
-  <path fill="#BAE6FC" d="M244 141 H277 V174 H244 Z"/>
-  <!-- кончик сгиба (белый, смотрит вниз) -->
-  <path fill="#FFFFFF" d="M193 141 H224 L200 166 Z"/>
-  <!-- квадрат-нога правой части -->
-  <path fill="#FFFFFF" d="M197 176 H242 V220 H197 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="874 635 294 258" role="img" aria-label="Alternate Launcher mark">
+  <title>Alternate Launcher mark</title>
+<path transform="matrix(1,0,0,-1,1073.5,808.7942)" d="M6.5-.000113 0 25.505616H42.5L34.363466 23.555338C21.868756 20.560435 11.532238 11.822062 6.5-.000113Z" fill="#ffffff"/>
+<path transform="matrix(1,0,0,-1,882,884.5)" d="M139.42969 241.5 0 0H66.56991L170.38303 179.8096 206 241.5H139.42969Z" fill="#fefefd"/>
+<path transform="matrix(1,0,0,-1,882,783.5)" d="M206 140.5 170.38303 78.8096 191.5 0H243.64687C228.94486 54.868669 220.70201 85.63133 206 140.5Z" fill="#b1e3fc"/>
+<path transform="matrix(1,0,0,-1,1126,817)" d="M0 34H34V0H0V34Z" fill="#aee4fe"/>
+<path transform="matrix(1,0,0,-1,1080,863)" d="M0 46H46V0H0V46Z" fill="#fdfdfd"/>
 </svg>

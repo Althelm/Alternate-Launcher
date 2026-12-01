@@ -4,6 +4,7 @@ import { S, setSelectedVersion, setSelectedInstance, activeAccount, instanceById
 import { esc, toast, fmtAgo, fmtBytes } from '../ui.js';
 import { launchGame } from '../play.js';
 import { ic } from '../icons.js';
+import { px } from '../pixel-icons.js';
 
 export async function render(root) {
   const acc = activeAccount();
@@ -63,16 +64,11 @@ export async function render(root) {
 
       <div class="panel">
         <h3>${ic('grid')} Быстрый доступ</h3>
-        <div class="list">
-          <div class="list-item" data-go="#/workshop" style="cursor:pointer">
-            <div class="ico">${ic('store')}</div><div class="grow"><div class="title">Мастерская</div>
-            <div class="meta">Моды и ресурспаки с Modrinth и CurseForge</div></div> ›</div>
-          <div class="list-item" data-go="#/launchcfg" style="cursor:pointer">
-            <div class="ico">${ic('settings')}</div><div class="grow"><div class="title">Кастомизация запуска</div>
-            <div class="meta">JVM-аргументы, обёртки, пресеты, команда</div></div> ›</div>
-          <div class="list-item" data-go="#/accounts" style="cursor:pointer">
-            <div class="ico">${ic('user')}</div><div class="grow"><div class="title">Аккаунты и скины</div>
-            <div class="meta">${S.accounts.length} аккаунтов · смена и загрузка скина</div></div> ›</div>
+        <div class="qtiles">
+          <button class="qtile" data-go="#/workshop">${px('store', 34)}<span>Мастерская</span><span class="meta">Modrinth и CurseForge</span></button>
+          <button class="qtile" data-go="#/instances">${px('chest', 34)}<span>Сборки</span><span class="meta">изолированные папки</span></button>
+          <button class="qtile" data-go="#/launchcfg">${ic('settings', 30)}<span>Запуск</span><span class="meta">JVM, пресеты, сид</span></button>
+          <button class="qtile" data-go="#/accounts">${ic('user', 30)}<span>Аккаунты</span><span class="meta">${S.accounts.length} шт. · скины</span></button>
         </div>
       </div>
     </div>`;

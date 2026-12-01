@@ -4,6 +4,7 @@ import { S, loadManifest, fetchVersionJson, refreshInstalled, setSelectedVersion
 import { esc, toast, fmtBytes, openModal, confirmDialog, debounce } from '../ui.js';
 import { ensureVersionInstalled, ensureVersionFiles } from '../play.js';
 import { ic } from '../icons.js';
+import { px } from '../pixel-icons.js';
 
 let filter = 'all';
 let query = '';
@@ -28,7 +29,7 @@ export async function render(root) {
       </select>
       <span class="muted small" id="v-count"></span>
     </div>
-    <div class="list" id="v-list"></div>`;
+    <div class="vgrid" id="v-list"></div>`;
 
   const listEl = root.querySelector('#v-list');
   const loading = root.querySelector('#v-loading');
@@ -69,26 +70,31 @@ export async function render(root) {
       const inst = installedMap.get(v.id);
       const t = typeOf(v);
       const typeLabel = t === 'release' ? 'релиз' : t === 'snapshot' ? 'снапшот' : 'старая';
+      const ico = px(t === 'release' ? 'grass' : t === 'snapshot' ? 'craft' : 'stone', 40);
       return `
-      <div class="list-item" data-id="${esc(v.id)}">
-        <div class="ico">${t === 'release' ? ic('check') : t === 'snapshot' ? ic('flask') : ic('book')}</div>
-        <div class="grow">
-          <div class="title">${esc(v.id)} ${inst ? '<span class="badge installed">установлена</span>' : ''}
-            <span class="badge ${t}">${typeLabel}</span>
-            ${v.id === manifest.latest.release ? '<span class="badge release">latest</span>' : ''}
-            ${v.id === manifest.latest.snapshot ? '<span class="badge snapshot">snapshot</span>' : ''}
+      <div class="vtile" data-id="${esc(v.id)}">
+        <div class="v-head">
+          <div class="v-ico">${ico}</div>
+          <div class="grow" style="min-width:0">
+            <div class="title mono v-id">${esc(v.id)}</div>
+            <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:5px">
+              ${inst ? '<span class="badge installed">установлена</span>' : ''}
+              <span class="badge ${t}">${typeLabel}</span>
+              ${v.id === manifest.latest.release ? '<span class="badge release">latest</span>' : ''}
+              ${v.id === manifest.latest.snapshot ? '<span class="badge snapshot">snapshot</span>' : ''}
+            </div>
           </div>
-          <div class="meta">sha1: ${esc((v.sha1 || '').slice(0, 12))}… · ${new Date(v.time).toLocaleDateString('ru-RU')}</div>
         </div>
-        <div class="row" style="gap:6px">
-          ${inst ? `<button class="btn sm" data-act="play">ic('play') Играть</button>` : `<button class="btn sm primary" data-act="install">Установить</button>`}
-          ${inst ? `<button class="btn sm" data-act="loader" title="Fabric/Quilt">ic('puzzle')</button>` : ''}
-          ${inst ? `<button class="btn sm ghost" data-act="del" title="Удалить">ic('trash')</button>` : ''}
+        <div class="meta">sha1: ${esc((v.sha1 || '').slice(0, 10))}… · ${new Date(v.time).toLocaleDateString('ru-RU')}</div>
+        <div class="v-act">
+          ${inst ? `<button class="btn sm primary" data-act="play">${ic('play')} Играть</button>` : `<button class="btn sm primary" data-act="install">${ic('download')} Установить</button>`}
+          ${inst ? `<button class="btn sm" data-act="loader" title="Fabric/Quilt">${ic('puzzle')}</button>` : ''}
+          ${inst ? `<button class="btn sm danger" data-act="del" title="Удалить">${ic('trash')}</button>` : ''}
         </div>
       </div>`;
     }).join('') + (rows.length > 400 ? `<div class="muted small" style="padding:10px">Показаны первые 400 из ${rows.length}. Уточните поиск.</div>` : '');
 
-    listEl.querySelectorAll('.list-item').forEach((el) => {
+    listEl.querySelectorAll('.vtile').forEach((el) => {
       const id = el.dataset.id;
       el.querySelector('[data-act="install"]')?.addEventListener('click', () => install(id, el));
       el.querySelector('[data-act="play"]')?.addEventListener('click', async () => {

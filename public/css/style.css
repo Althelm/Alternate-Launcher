@@ -534,3 +534,179 @@ select.input option { background: var(--panel); color: var(--text); }
   animation: spin 0.8s linear infinite; vertical-align: -2px;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ================================================================
+   Версия 3 — стилистика по референсам (официальный лаунчер,
+   Marketplace, старый Bedrock): чанк-кнопки, табы с подчёркиванием,
+   плитки с пиксель-иконками, бренд-цвета #00A9FE.
+   ================================================================ */
+
+/* --- Чанк-кнопки (жёсткая тень снизу, без сглаживания) --- */
+.btn {
+  border-radius: 6px;
+  border-width: 2px;
+  letter-spacing: .02em;
+  transition: transform .1s, box-shadow .1s, background .15s, border-color .15s;
+}
+.btn.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #06121F;
+  font-weight: 800;
+  box-shadow: 0 4px 0 #0066a0;
+}
+.btn.primary:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 5px 0 #0066a0; }
+.btn.primary:active { transform: translateY(2px); box-shadow: 0 1px 0 #0066a0; }
+.btn.danger { box-shadow: 0 4px 0 #8f2020; }
+.btn.danger:hover { transform: translateY(-1px); box-shadow: 0 5px 0 #8f2020; }
+.btn.danger:active { transform: translateY(2px); box-shadow: 0 1px 0 #8f2020; }
+.btn:not(.primary):not(.danger) { box-shadow: 0 4px 0 #090c11; }
+.btn:not(.primary):not(.danger):hover { transform: translateY(-1px); box-shadow: 0 5px 0 #090c11; }
+.btn:not(.primary):not(.danger):active { transform: translateY(2px); box-shadow: 0 1px 0 #090c11; }
+.btn.sm { border-radius: 5px; }
+.btn:disabled { opacity: .5; transform: none; box-shadow: none; }
+
+/* Главная кнопка — крупная, как Play в официальном лаунчере */
+.btn-play {
+  font-size: 18px;
+  font-weight: 900;
+  padding: 15px 40px;
+  border-radius: 8px;
+  background: var(--blue);
+  border: 2px solid var(--blue);
+  color: #06121F;
+  box-shadow: 0 6px 0 #0066a0;
+  transition: transform .1s, box-shadow .1s;
+}
+.btn-play:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #0066a0; filter: brightness(1.06); }
+.btn-play:active { transform: translateY(3px); box-shadow: 0 2px 0 #0066a0; }
+
+/* --- Табы: подчёркивание вместо пилюль (официальный лаунчер) --- */
+.tabs {
+  background: transparent;
+  border-bottom: 2px solid var(--border);
+  padding: 0;
+  gap: 2px;
+  overflow-x: auto;
+}
+.tab {
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  margin-bottom: -2px;
+  padding: 11px 16px 13px;
+  color: var(--muted);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tab:hover { background: #151b25; color: var(--text); }
+.tab.active {
+  background: transparent;
+  color: #fff;
+  border-bottom-color: var(--blue);
+  font-weight: 800;
+}
+.tab:focus-visible { outline-offset: -3px; }
+
+/* --- Плитки быстрого доступа (Marketplace-стиль) --- */
+.qtiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.qtile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 10px;
+  min-height: 118px;
+  background: var(--panel);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-weight: 800;
+  font-size: 14px;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #090c11;
+  transition: transform .12s, box-shadow .12s, border-color .12s;
+}
+.qtile .meta { font-size: 11px; font-weight: 500; color: var(--muted); }
+.qtile:hover { border-color: var(--blue); transform: translateY(-2px); box-shadow: 0 6px 0 #090c11; }
+.qtile:active { transform: translateY(2px); box-shadow: 0 2px 0 #090c11; }
+
+/* --- Сетка версий: плитки с блок-иконками (старый Bedrock) --- */
+.vgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.vtile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--panel);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 4px 0 #090c11;
+  transition: transform .12s, box-shadow .12s, border-color .12s;
+}
+.vtile:hover { transform: translateY(-2px); box-shadow: 0 6px 0 #090c11; border-color: #33404f; }
+.vtile .title { font-size: 14px; }
+.v-id { font-size: 13.5px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.v-ico {
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  background: #0d1117;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+}
+.v-act { display: flex; gap: 8px; margin-top: auto; }
+.v-act .btn { flex: 1; justify-content: center; }
+.v-act .btn.sm:not(.primary) { flex: 0 0 auto; }
+.vtile .meta { font-size: 11.5px; }
+
+/* --- Пиксель-иконки --- */
+.i.px { image-rendering: pixelated; display: inline-block; flex: 0 0 auto; }
+.qtile .i.px, .v-ico .i.px { image-rendering: pixelated; }
+
+/* --- Панели: разделители у заголовков (как в Marketplace) --- */
+.panel h3 {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+  margin-bottom: 6px;
+}
+
+/* --- Бейджи — моноширинные, компактные --- */
+.badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: .02em;
+}
+
+/* --- Герой: чище и выше, логотип из PDF --- */
+.hero {
+  min-height: 292px;
+  border-radius: 16px;
+}
+.hero-logo { width: min(430px, 72vw); }
+.hero h1 { font-size: 30px; }
+.hero .sub { font-size: 14.5px; max-width: 640px; }
+.play-row { gap: 12px; }
+
+/* --- Плитки статистики на главной --- */
+.stat { border-radius: 10px; border: 2px solid transparent; }
+.stat.click:hover { border-color: var(--blue); transform: translateY(-2px); }
+
+/* --- Списки без пиксельных накладок --- */
+.list-item .ico { border-radius: 8px; }

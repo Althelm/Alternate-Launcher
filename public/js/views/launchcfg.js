@@ -55,8 +55,8 @@ async function drawPresets(body) {
                 <div class="meta">${p.wrapper ? 'обёртка: ' + esc(p.wrapper) : ''} ${p.jvmArgs ? '· jvm: ' + esc(p.jvmArgs.slice(0, 40)) : ''}</div>
               </div>
               ${p.id !== activeId ? '<button class="btn sm" data-act="use">Включить</button>' : '<button class="btn sm ghost" data-act="off">Выключить</button>'}
-              <button class="btn sm" data-act="edit">ic('settings')</button>
-              <button class="btn sm danger" data-act="del">ic('trash')</button>
+              <button class="btn sm" data-act="edit">${ic('settings')}</button>
+              <button class="btn sm danger" data-act="del">${ic('trash')}</button>
             </div>`).join('') : '<div class="muted small">Пресетов нет. Создайте, чтобы раздельно настраивать запуск (например, «PVP», «Скринкаст», «Модпак»).</div>'}
         </div>
       </div>

@@ -30,6 +30,8 @@ import { analyzePack, applyPack, uploadPath } from './packs.js';
 import { readServersDat, readLevelDat } from './nbt.js';
 import { handleConnection, listFriends, addFriendLocal, deleteFriend, friendCode, peersOnline } from './friends.js';
 import { refreshMicrosoft, uploadSkinToMojang } from './auth.js';
+import { bundledJavas, extractJavaArchive, JAVA_DIR } from './java.js';
+import AdmZip from 'adm-zip';
 
 const PORT = Number(process.env.PORT || 3000);
 const app = express();
@@ -112,8 +114,35 @@ app.post('/api/presets/active', asyncRoute(async (req, res) => {
   ok(res);
 }));
 
-// ---------- Java ----------
-app.get('/api/java', (req, res) => res.json({ ok: true, java: findJava() }));
+// ---------- Java (встроенная + автозагрузка) ----------
+app.get('/api/java', (req, res) => {
+  res.json({ ok: true, java: findJava(), installed: bundledJavas(), dir: JAVA_DIR });
+});
+
+app.get('/api/java/required', asyncRoute(async (req, res) => {
+  const v = await loadVersionJson(String(req.query.versionId || ''));
+  ok(res, { major: requiredJava(v) });
+}));
+
+// Приём архива Java частями (Blob из браузера, без base64).
+app.post('/api/java/upload', express.raw({ type: '*/*', limit: '80mb' }), (req, res) => {
+  const file = path.basename(String(req.headers['x-file'] || ''));
+  if (!/^[A-Za-z0-9._-]+$/.test(file)) return res.status(400).json({ ok: false, error: 'Плохое имя файла' });
+  const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+  if (!buf.length) return res.status(400).json({ ok: false, error: 'Пустой блок' });
+  const dest = path.join(UPLOADS, file);
+  if (req.headers['x-first'] === '1') fs.writeFileSync(dest, buf);
+  else fs.appendFileSync(dest, buf);
+  ok(res, { size: fs.statSync(dest).size });
+});
+
+app.post('/api/java/extract', asyncRoute(async (req, res) => {
+  const { file, major } = req.body || {};
+  const src = path.join(UPLOADS, path.basename(String(file || '')));
+  const r = extractJavaArchive(src, major);
+  fs.rmSync(src, { force: true });
+  ok(res, r);
+}));
 
 // ---------- файлы ----------
 app.post('/api/fs/exists', asyncRoute(async (req, res) => {
@@ -226,6 +255,7 @@ app.post('/api/versions/delete', asyncRoute(async (req, res) => {
 
 app.post('/api/versions/prepare', asyncRoute(async (req, res) => {
   const plan = await prepare(req.body || {});
+  try { plan.javaRequired = requiredJava(await loadVersionJson(String(req.body.versionId))); } catch { plan.javaRequired = 0; }
   ok(res, plan);
 }));
 
@@ -485,6 +515,20 @@ app.get('/api/instances/:id/icon', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   fs.createReadStream(file).pipe(res);
 });
+
+app.get('/api/instances/:id/export', asyncRoute(async (req, res) => {
+  const inst = getInstance(req.params.id);
+  if (!inst) throw new Error('Сборка не найдена');
+  const root = instanceGameDir(req.params.id);
+  if (!fs.existsSync(root)) throw new Error('Папка сборки пуста');
+  const zip = new AdmZip();
+  zip.addLocalFolder(root);
+  const buf = zip.toBuffer();
+  const name = String(inst.name || inst.id).replace(/[^\wА-Яа-я .-]/g, '') || 'instance';
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name + '.zip')}`);
+  res.end(buf);
+}));
 
 app.get('/api/instances/:id/files', asyncRoute(async (req, res) => {
   const inst = getInstance(req.params.id);

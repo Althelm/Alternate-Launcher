@@ -55,6 +55,75 @@ export async function ensureVersionInstalled(versionId) {
 }
 
 /**
+ * Автоустановка нужной Java (Eclipse Adoptium Temurin).
+ * Браузер запрашивает каталог Adoptium и скачивает архив, сервер распаковывает
+ * его в DATA/java — после чего findJava(major) подхватывает сборку автоматически.
+ */
+export async function ensureJava(major) {
+  major = Number(major);
+  if (!major) return null;
+  const info = await api('/api/java');
+  if ((info.installed || []).some((j) => j.major === major)) return major;
+  if (info.java && info.java.major === major) return major;
+
+  const progress = progressOverlay(`Установка Java ${major}`);
+  try {
+    progress.update({ sub: 'Запрос каталога Adoptium Temurin…' });
+    const platform = S.info?.platform || (navigator.userAgent.includes('Windows') ? 'win32' : 'linux');
+    const osName = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'mac' : 'linux';
+    const arm = S.info?.arch === 'arm64' || /aarch64|arm/i.test(navigator.userAgent);
+    const archName = arm ? 'aarch64' : 'x64';
+    const listUrl = `https://api.adoptium.net/v3/assets/latest/${major}/hotspot` +
+      `?architecture=${archName}&image_type=jre&os=${osName}&vendor=eclipse`;
+    const lr = await nf(listUrl);
+    if (!lr.ok) throw new Error(`Adoptium API: HTTP ${lr.status}`);
+    const arr = await lr.json();
+    if (!Array.isArray(arr) || !arr.length) throw new Error(`Сборка Java ${major} для этой системы не найдена`);
+    const pkg = arr[0].binary.package;
+    if (progress.signal.aborted) throw new Error('Отменено');
+
+    progress.update({ sub: `Скачивание ${pkg.name}…`, doneBytes: 0, totalBytes: pkg.size || 0 });
+    const dl = await nf(pkg.link, {
+      onProgress: (d, t) => progress.update({
+        sub: `Скачивание ${pkg.name}…`, doneBytes: d, totalBytes: t || pkg.size || 0,
+      }),
+    });
+    if (!dl.ok) throw new Error(`Скачивание Java: HTTP ${dl.status}`);
+    const bytes = dl.bytes;
+    if (progress.signal.aborted) throw new Error('Отменено');
+
+    progress.update({ sub: 'Передача архива лаунчеру…', doneBytes: 0, totalBytes: bytes.length });
+    const file = `jre-${major}-${Date.now()}${pkg.name.endsWith('.zip') ? '.zip' : '.tar.gz'}`;
+    const CH = 4 * 1024 * 1024;
+    for (let i = 0; i < bytes.length; i += CH) {
+      if (progress.signal.aborted) throw new Error('Отменено');
+      const part = bytes.subarray(i, i + CH);
+      await api('/api/java/upload', {
+        method: 'POST',
+        body: new Blob([part]),
+        headers: { 'Content-Type': 'application/octet-stream', 'x-file': file, 'x-first': i === 0 ? '1' : '0' },
+      });
+      progress.update({
+        sub: `Передача архива ${Math.min(i + CH, bytes.length) >> 20} / ${bytes.length >> 20} МБ…`,
+        doneBytes: Math.min(i + CH, bytes.length), totalBytes: bytes.length,
+      });
+    }
+
+    progress.update({ sub: 'Распаковка и проверка Java…' });
+    const ex = await api('/api/java/extract', { method: 'POST', body: { file, major } });
+    toast('Java установлена', `Java ${major} → ${ex.path}`);
+    if (S.info) S.info.java = { path: ex.path, major: ex.major };
+    progress.close();
+    return major;
+  } catch (e) {
+    if (e.message === 'Отменено') { progress.close(); throw e; }
+    progress.fail(e.message);
+    setTimeout(() => progress.close(), 6000);
+    throw e;
+  }
+}
+
+/**
  * Полный запуск: установить версии → файлы → /api/launch → окно логов.
  * opts: { versionId, instanceId, worldName, serverAddress, label, demo, useResolution }
  */
@@ -75,6 +144,19 @@ export async function launchGame(opts) {
   }
 
   await ensureVersionFiles(versionId, opts);
+
+  // Автоустановка нужной Java под версию игры (Adoptium Temurin).
+  if (!opts.skipJava) {
+    const need = await api(`/api/java/required?versionId=${encodeURIComponent(versionId)}`).catch(() => null);
+    if (need && need.major) {
+      try {
+        await ensureJava(need.major);
+      } catch (e) {
+        if (e.message === 'Отменено') throw e;
+        toast('Java', `Не удалось автоматически установить Java ${need.major}: ${e.message}`, 'warn', 8000);
+      }
+    }
+  }
 
   const res = await api('/api/launch', {
     method: 'POST',

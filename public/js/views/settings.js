@@ -3,6 +3,7 @@ import { api } from '../net.js';
 import { S, refreshSettings } from '../state.js';
 import { esc, toast, confirmDialog, fmtBytes } from '../ui.js';
 import { ic } from '../icons.js';
+import { ensureJava } from '../play.js';
 
 export async function render(root) {
   const st = S.settings;
@@ -31,7 +32,17 @@ export async function render(root) {
           </div>
           <div class="hint">${java ? `Найдена: <b class="mono">${esc(java.path)}</b> · major ${java.major}` : '<b class="danger-txt">Java не найдена в системе</b> — игра не запустится.'}</div>
         </div>
-        <div class="hint">Для версий 1.20.5+ нужна Java 21, для 1.18–1.20.4 — Java 17, для 1.17 — 16, для 1.16 и старше — 8.</div>
+        <div class="hint">Нужная версия <b>скачивается автоматически</b> при запуске игры (Eclipse Adoptium Temurin). Для версий 1.20.5+ — Java 21, 1.18–1.20.4 — 17, 1.17 — 16, 1.16 и старше — 8.</div>
+        <div class="field mt">
+          <label>Скачать встроенной Java</label>
+          <div class="row">
+            <button class="btn sm" data-javadl="21">${ic('download')} Java 21</button>
+            <button class="btn sm" data-javadl="17">${ic('download')} Java 17</button>
+            <button class="btn sm" data-javadl="16">${ic('download')} Java 16</button>
+            <button class="btn sm" data-javadl="8">${ic('download')} Java 8</button>
+          </div>
+          <div class="hint" id="s-javalist">Установленные: загрузка…</div>
+        </div>
 
         <h3 class="mt">${ic('drive')} Память (JVM)</h3>
         <div class="field">
@@ -119,7 +130,7 @@ export async function render(root) {
     </div>
 
     <div class="panel mt">
-      <h3>ic('box') Хранилище</h3>
+      <h3>${ic('drive')} Хранилище</h3>
       <div class="row">
         <div><div class="muted small">Папка данных</div><div class="mono">${esc(info.dataDir)}</div></div>
         <div><div class="muted small">Папка игры</div><div class="mono">${esc(info.gameDir)}</div></div>
@@ -161,8 +172,28 @@ export async function render(root) {
   $('#s-javadetect').onclick = async () => {
     const j = await api('/api/java');
     if (j.java) { $('#s-java').value = j.java.path; toast('Java найдена', `${j.java.path} (major ${j.java.major})`); }
-    else toast('Java не найдена', 'Установите JDK/JRE 17 или 21 и укажите путь вручную', 'warn');
+    else toast('Java не найдена', 'Установите JDK/JRE 17 или 21 — или скачайте кнопками выше', 'warn');
   };
+
+  async function refreshJavaList() {
+    try {
+      const j = await api('/api/java');
+      const list = (j.installed || []).map((x) => `Java ${x.major}`);
+      $('#s-javalist').innerHTML = list.length
+        ? `Установленные: <b>${list.join(' · ')}</b> <span class="muted">(${esc(j.dir)})</span>`
+        : 'Установленных сборок лаунчера пока нет — нажмите кнопку выше или запустите игру (Java скачается сам).';
+    } catch { /* ignore */ }
+  }
+  refreshJavaList();
+  root.querySelectorAll('[data-javadl]').forEach((b) => {
+    b.onclick = async () => {
+      const mj = Number(b.dataset.javadl);
+      b.disabled = true;
+      try { await ensureJava(mj); await refreshJavaList(); }
+      catch (e) { if (e.message !== 'Отменено') toast('Java', e.message, 'err', 8000); }
+      b.disabled = false;
+    };
+  });
 
   $('#s-save').onclick = async () => {
     const body = {
