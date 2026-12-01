@@ -1,0 +1,4 @@
+node_modules/
+.launcher/
+*.log
+.DS_Store

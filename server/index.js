@@ -1,0 +1,699 @@
+// Alternate Launcher — сервер: статика UI + API + WebSocket.
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { WebSocketServer } from 'ws';
+import {
+  ROOT, DATA, GAME_ROOT, INSTANCES, LOGS, UPLOADS, TMP,
+  readJson, writeJson, formatBytes, formatUuid, offlineUuid, uid,
+} from './util.js';
+import {
+  state, saveSettings, saveAccounts, addAccount, getAccount, setActiveAccount,
+  removeAccount, createInstance, getInstance, updateInstance, removeInstance, saveInstances,
+  saveQuickplay, pushHistory, upsertServer, saveFriends, upsertFriend, removeFriend,
+  DEFAULT_SETTINGS,
+} from './store.js';
+import {
+  existsBatch, writeFileChecked, writeManyBase64, listDir, removePath, mkdirp, gameDir, resolveVirtual,
+} from './fsapi.js';
+import {
+  prepare, buildCommand, startRun, stopRun, runs, findJava, saveVersionJson,
+  versionsDir, instanceGameDir, patchOptions, wsClients, requiredJava, loadVersionJson,
+  supportsQuickPlay, supportsServerArg,
+} from './launch.js';
+import { analyzePack, applyPack, uploadPath } from './packs.js';
+import { readServersDat, readLevelDat } from './nbt.js';
+import { handleConnection, listFriends, addFriendLocal, deleteFriend, friendCode, peersOnline } from './friends.js';
+import { refreshMicrosoft, uploadSkinToMojang } from './auth.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '100mb' }));
+
+// ---------- утилиты ----------
+function ok(res, data = {}) { res.json({ ok: true, ...data }); }
+function asyncRoute(fn) {
+  return (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
+    res.status(e.status || 500).json({ ok: false, error: e.message || String(e) });
+  });
+}
+
+// ---------- здоровье / инфо ----------
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, name: 'Alternate Launcher', version: '1.0.0', time: Date.now() });
+});
+
+app.get('/api/launcher-info', asyncRoute(async (req, res) => {
+  const java = findJava();
+  res.json({
+    ok: true,
+    platform: process.platform,
+    arch: process.arch,
+    totalMemBytes: os.totalmem(),
+    totalMemText: formatBytes(os.totalmem()),
+    gameDir: gameDir(),
+    dataDir: DATA,
+    java,
+    node: process.version,
+    instancesCount: state.instances.length,
+    accountsCount: state.accounts.accounts.length,
+  });
+}));
+
+// ---------- настройки ----------
+app.get('/api/settings', (req, res) => res.json({ ok: true, settings: state.settings }));
+
+app.post('/api/settings', asyncRoute(async (req, res) => {
+  const patch = req.body || {};
+  delete patch.launchPresets; // пресеты — отдельно
+  const settings = saveSettings(patch);
+  res.json({ ok: true, settings });
+}));
+
+app.post('/api/settings/reset', (req, res) => {
+  const presets = state.settings.launchPresets || [];
+  const activePresetId = state.settings.activePresetId || '';
+  saveSettings({ ...DEFAULT_SETTINGS, launchPresets: presets, activePresetId });
+  res.json({ ok: true, settings: state.settings });
+});
+
+app.get('/api/presets', (req, res) => res.json({ ok: true, presets: state.settings.launchPresets || [], activeId: state.settings.activePresetId || '' }));
+
+app.post('/api/presets', asyncRoute(async (req, res) => {
+  const presets = state.settings.launchPresets || [];
+  const p = req.body || {};
+  if (p.id) {
+    const i = presets.findIndex((x) => x.id === p.id);
+    if (i < 0) throw new Error('Пресет не найден');
+    presets[i] = { ...presets[i], ...p };
+  } else {
+    p.id = uid('preset_');
+    presets.push(p);
+  }
+  saveSettings({ launchPresets: presets });
+  res.json({ ok: true, presets });
+}));
+
+app.post('/api/presets/delete', asyncRoute(async (req, res) => {
+  const presets = (state.settings.launchPresets || []).filter((x) => x.id !== req.body.id);
+  const activeId = state.settings.activePresetId === req.body.id ? '' : state.settings.activePresetId;
+  saveSettings({ launchPresets: presets, activePresetId: activeId });
+  res.json({ ok: true, presets });
+}));
+
+app.post('/api/presets/active', asyncRoute(async (req, res) => {
+  saveSettings({ activePresetId: req.body.id || '' });
+  ok(res);
+}));
+
+// ---------- Java ----------
+app.get('/api/java', (req, res) => res.json({ ok: true, java: findJava() }));
+
+// ---------- файлы ----------
+app.post('/api/fs/exists', asyncRoute(async (req, res) => {
+  ok(res, { results: await existsBatch((req.body.paths || []).slice(0, 5000)) });
+}));
+
+app.post('/api/fs/write', asyncRoute(async (req, res) => {
+  const vpath = req.headers['x-vpath'];
+  const sha1 = req.headers['x-sha1'] || '';
+  const size = Number(req.headers['x-size'] || 0);
+  const skip = req.headers['x-skip'] === '1';
+  if (!vpath) throw new Error('Нет x-vpath');
+  const r = await writeFileChecked(req, { vpath, sha1: sha1 || undefined, size: size || undefined, skipIfExists: skip });
+  ok(res, r);
+}));
+
+app.post('/api/fs/write-many', asyncRoute(async (req, res) => {
+  const files = req.body.files || [];
+  if (files.length > 2000) throw new Error('Слишком много файлов за раз');
+  ok(res, { results: await writeManyBase64(files) });
+}));
+
+app.get('/api/fs/list', asyncRoute(async (req, res) => {
+  ok(res, { entries: await listDir(req.query.vpath || 'game', { deep: Number(req.query.deep || 0) }) });
+}));
+
+app.post('/api/fs/mkdir', asyncRoute(async (req, res) => ok(res, await mkdirp(req.body.vpath))));
+
+app.post('/api/fs/remove', asyncRoute(async (req, res) => ok(res, await removePath(req.body.vpath))));
+
+app.post('/api/fs/rename', asyncRoute(async (req, res) => {
+  const { vpath, newName } = req.body;
+  if (!/^[^/\\]+$/.test(newName || '')) throw new Error('Некорректное имя файла');
+  const abs = resolveVirtual(vpath);
+  const to = path.join(path.dirname(abs), newName);
+  if (!to.startsWith(path.dirname(abs) + path.sep)) throw new Error('Некорректный путь');
+  await fsp.rename(abs, to);
+  ok(res, { to: newName });
+}));
+
+app.post('/api/fs/read-binary', asyncRoute(async (req, res) => {
+  const abs = resolveVirtual(req.body.vpath);
+  const buf = await fsp.readFile(abs);
+  if (buf.length > 30 * 1024 * 1024) throw new Error('Файл слишком большой');
+  ok(res, { data: buf.toString('base64'), size: buf.length });
+}));
+
+app.post('/api/fs/read-text', asyncRoute(async (req, res) => {
+  const abs = resolveVirtual(req.body.vpath);
+  const text = await fsp.readFile(abs, 'utf8');
+  ok(res, { text });
+}));
+
+// загрузка ZIP-сборки (потоком)
+app.post('/api/packs/upload', asyncRoute(async (req, res) => {
+  const id = 'up_' + crypto.randomBytes(6).toString('hex');
+  const file = path.join(UPLOADS, id + '.zip');
+  await fsp.mkdir(UPLOADS, { recursive: true });
+  await new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(file);
+    req.pipe(out);
+    out.on('finish', resolve);
+    out.on('error', reject);
+    req.on('error', reject);
+  });
+  const st = await fsp.stat(file);
+  ok(res, { id, bytes: st.size, bytesText: formatBytes(st.size) });
+}));
+
+// ---------- версии ----------
+app.get('/api/versions/installed', asyncRoute(async (req, res) => {
+  const out = [];
+  const root = versionsDir();
+  let dirs = [];
+  try { dirs = await fsp.readdir(root, { withFileTypes: true }); } catch {}
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    try {
+      const json = JSON.parse(await fsp.readFile(path.join(root, d.name, d.name + '.json'), 'utf8'));
+      let jar = false;
+      try {
+        const jarId = json.inheritsFrom || json.id;
+        jar = fs.existsSync(path.join(root, jarId, jarId + '.jar')) || fs.existsSync(path.join(root, d.name, d.name + '.jar'));
+      } catch {}
+      out.push({
+        id: json.id || d.name,
+        type: json.type || 'release',
+        inheritsFrom: json.inheritsFrom || null,
+        mainClass: json.mainClass || null,
+        javaRequired: json.javaVersion?.majorVersion || requiredJava(json),
+        hasJar: jar,
+      });
+    } catch { /* битый json — пропускаем */ }
+  }
+  out.sort((a, b) => a.id.localeCompare(b.id));
+  ok(res, { versions: out });
+}));
+
+app.post('/api/versions/save', asyncRoute(async (req, res) => {
+  const r = await saveVersionJson(req.body.json);
+  ok(res, r);
+}));
+
+app.post('/api/versions/delete', asyncRoute(async (req, res) => {
+  const id = String(req.body.id || '');
+  if (!/^[\w.\-+]+$/.test(id)) throw new Error('Некорректный id');
+  await fsp.rm(path.join(versionsDir(), id), { recursive: true, force: true });
+  ok(res);
+}));
+
+app.post('/api/versions/prepare', asyncRoute(async (req, res) => {
+  const plan = await prepare(req.body || {});
+  ok(res, plan);
+}));
+
+// ---------- запуск ----------
+function activePreset() {
+  const id = state.settings.activePresetId;
+  return (state.settings.launchPresets || []).find((p) => p.id === id) || {};
+}
+
+app.post('/api/launch/preview', asyncRoute(async (req, res) => {
+  const b = req.body || {};
+  const account = b.accountId ? getAccount(b.accountId) : getAccount(state.accounts.activeId);
+  const cmd = await buildCommand({
+    versionId: b.versionId,
+    account,
+    instanceId: b.instanceId || '',
+    worldName: b.worldName || '',
+    serverAddress: b.serverAddress || '',
+    demo: b.demo ?? state.settings.demo,
+    customResolution: b.customResolution || null,
+    quickPlay: b.worldName ? 'singleplayer' : b.serverAddress ? 'multiplayer' : null,
+    preset: { ...activePreset(), ...(b.presetOverrides || {}) },
+  });
+  res.json({ ok: true, command: cmd });
+}));
+
+app.post('/api/launch', asyncRoute(async (req, res) => {
+  const b = req.body || {};
+  const account = b.accountId ? getAccount(b.accountId) : getAccount(state.accounts.activeId);
+  if (!account) throw new Error('Нет аккаунта — добавьте его на вкладке «Аккаунты»');
+  if (!b.versionId) throw new Error('Не выбрана версия');
+
+  const java = findJava();
+  const preset = { ...activePreset(), ...(b.presetOverrides || {}) };
+  const quickPlay = b.worldName ? 'singleplayer' : b.serverAddress ? 'multiplayer' : null;
+  const cmd = await buildCommand({
+    versionId: b.versionId,
+    account,
+    instanceId: b.instanceId || '',
+    worldName: b.worldName || '',
+    serverAddress: b.serverAddress || '',
+    demo: b.demo ?? state.settings.demo,
+    customResolution: b.customResolution !== undefined ? b.customResolution : (b.useResolution ? state.settings.resolution : null),
+    quickPlay,
+    preset,
+  });
+
+  // fullscreen → options.txt
+  const gd = b.instanceId ? instanceGameDir(b.instanceId) : gameDir();
+  if (state.settings.resolution?.fullscreen) {
+    await patchOptions(gd, { fullscreen: 'true' });
+  }
+
+  const label = b.label || (b.worldName ? `Мир: ${b.worldName}` : b.serverAddress ? `Сервер: ${b.serverAddress}` : b.versionId);
+  let warn2 = null;
+  if (b.worldName && !supportsQuickPlay(b.versionId)) warn2 = `Версия ${b.versionId} не умеет автозапуск мира (--quickPlay*) — игра откроется в главном меню.`;
+  if (b.serverAddress && !supportsServerArg(b.versionId)) warn2 = `Версия ${b.versionId} не поддерживает --server — подключитесь к ${b.serverAddress} вручную.`;
+  const run = startRun({
+    cmd, account, instanceId: b.instanceId || '', versionId: b.versionId,
+    worldName: b.worldName || '', serverAddress: b.serverAddress || '', label,
+  });
+
+  pushHistory({
+    type: b.worldName ? 'world' : b.serverAddress ? 'server' : 'version',
+    key: b.worldName || b.serverAddress || b.versionId,
+    label,
+    detail: b.versionId + (b.instanceId ? ` · ${getInstance(b.instanceId)?.name || ''}` : ''),
+    launch: {
+      versionId: b.versionId,
+      instanceId: b.instanceId || '',
+      worldName: b.worldName || '',
+      serverAddress: b.serverAddress || '',
+      demo: !!b.demo,
+    },
+  });
+  if (b.instanceId) updateInstance(b.instanceId, { lastPlayed: Date.now() });
+
+  res.json({
+    ok: true,
+    runId: run.id,
+    command: cmd.displayCommand,
+    javaRequired: cmd.javaRequired,
+    javaFound: java,
+    warning: warn2 || (!java ? 'Java не найдена — укажите путь к java в настройках' :
+      (java.major < cmd.javaRequired ? `Найдена Java ${java.major}, версии ${cmd.javaRequired}+ может потребоваться` : null)),
+  });
+}));
+
+app.get('/api/runs', (req, res) => {
+  const list = [...runs.values()].map((r) => ({
+    id: r.id, label: r.label, versionId: r.versionId, instanceId: r.instanceId,
+    startedAt: r.startedAt, lanPort: r.lanPort, exitCode: r.exitCode, pid: r.proc.pid,
+  }));
+  res.json({ ok: true, runs: list });
+});
+
+app.post('/api/launch/stop', (req, res) => ok(res, stopRun(req.body.runId)));
+
+app.get('/api/runs/:id/info', (req, res) => {
+  const r = runs.get(req.params.id);
+  if (!r) return res.status(404).json({ ok: false, error: 'Запуск не найден' });
+  res.json({ ok: true, run: { id: r.id, lanPort: r.lanPort, exitCode: r.exitCode, logFile: r.logFile } });
+});
+
+app.get('/api/runs/:id/log', asyncRoute(async (req, res) => {
+  const r = runs.get(req.params.id);
+  if (!r) throw new Error('Запуск не найден');
+  let text = '';
+  try {
+    const buf = await fsp.readFile(r.logFile);
+    text = buf.length > 512 * 1024 ? buf.subarray(buf.length - 512 * 1024).toString('utf8') : buf.toString('utf8');
+  } catch { /* файла ещё нет */ }
+  res.json({ ok: true, text, exitCode: r.exitCode, lanPort: r.lanPort });
+}));
+
+// ---------- аккаунты ----------
+function sanitizeAccount(a) {
+  const { accessToken, refreshToken, ...rest } = a;
+  return {
+    ...rest,
+    hasToken: !!accessToken,
+    tokenExpired: a.type === 'microsoft' && a.mcExpiresAt ? a.mcExpiresAt < Date.now() : false,
+  };
+}
+
+app.get('/api/accounts', (req, res) => {
+  res.json({
+    ok: true,
+    activeId: state.accounts.activeId,
+    accounts: state.accounts.accounts.map(sanitizeAccount),
+  });
+});
+
+app.post('/api/accounts/offline', asyncRoute(async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) throw new Error('Ник: 3–16 символов, латиница, цифры и _');
+  const acc = addAccount({
+    type: 'offline', name,
+    uuid: formatUuid(offlineUuid(name)),
+    accessToken: '0', lastUsed: Date.now(),
+  });
+  res.json({ ok: true, account: sanitizeAccount(acc), activeId: state.accounts.activeId });
+}));
+
+app.post('/api/accounts/microsoft', asyncRoute(async (req, res) => {
+  const b = req.body || {};
+  if (!b.uuid || !b.name || !b.accessToken) throw new Error('Неполные данные аккаунта');
+  const acc = addAccount({
+    type: 'microsoft',
+    name: b.name,
+    uuid: formatUuid(b.uuid),
+    accessToken: b.accessToken,
+    refreshToken: b.refreshToken || '',
+    mcExpiresAt: b.mcExpiresAt || Date.now() + 24 * 3600 * 1000,
+    msExpiresAt: b.msExpiresAt || 0,
+    xuid: b.xuid || '',
+    lastUsed: Date.now(),
+  });
+  res.json({ ok: true, account: sanitizeAccount(acc), activeId: state.accounts.activeId });
+}));
+
+app.post('/api/accounts/active', (req, res) => {
+  const acc = setActiveAccount(req.body.id);
+  res.json({ ok: !!acc, activeId: state.accounts.activeId });
+});
+
+app.post('/api/accounts/delete', (req, res) => {
+  removeAccount(req.body.id);
+  res.json({ ok: true, activeId: state.accounts.activeId });
+});
+
+app.post('/api/accounts/refresh', asyncRoute(async (req, res) => {
+  const acc = getAccount(req.body.id);
+  if (!acc) throw new Error('Аккаунт не найден');
+  if (acc.type !== 'microsoft') throw new Error('Не нужен');
+  await refreshMicrosoft(acc);
+  res.json({ ok: true, account: sanitizeAccount(acc) });
+}));
+
+// ---------- скины ----------
+app.post('/api/skins/upload', asyncRoute(async (req, res) => {
+  const uuid = String(req.headers['x-uuid'] || '');
+  const model = String(req.headers['x-model'] || 'auto');
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const buf = Buffer.concat(chunks);
+  if (buf.length < 100 || buf.length > 2 * 1024 * 1024) throw new Error('Файл должен быть PNG до 2 МБ');
+  if (buf[0] !== 0x89 || buf[1] !== 0x50) throw new Error('Это не PNG');
+
+  const file = path.join(DATA, 'skins', uuid + '.png');
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, buf);
+
+  const acc = state.accounts.accounts.find((a) => a.uuid === uuid);
+  if (acc) { acc.skin = { model, file: uuid + '.png' }; saveAccounts(); }
+
+  let mojang = false, mojangError = null;
+  if (acc?.type === 'microsoft') {
+    try {
+      await uploadSkinToMojang(acc, buf, model);
+      mojang = true;
+    } catch (e) { mojangError = e.message; }
+  }
+  res.json({ ok: true, saved: true, mojang, mojangError });
+}));
+
+app.get('/api/skins/:uuid', (req, res) => {
+  const file = path.join(DATA, 'skins', req.params.uuid + '.png');
+  if (!fs.existsSync(file)) return res.status(404).end();
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  fs.createReadStream(file).pipe(res);
+});
+
+// ---------- сборки ----------
+app.get('/api/instances', asyncRoute(async (req, res) => {
+  const out = [];
+  for (const inst of state.instances) {
+    const gdir = path.join(INSTANCES, inst.id, 'game');
+    let mods = 0, worlds = 0;
+    try { mods = (await fsp.readdir(path.join(gdir, 'mods'))).filter((f) => f.endsWith('.jar')).length; } catch {}
+    try { worlds = (await fsp.readdir(path.join(gdir, 'saves'))).filter((f) => !f.startsWith('.')).length; } catch {}
+    let versionInstalled = false;
+    try { versionInstalled = fs.existsSync(path.join(versionsDir(), inst.version, inst.version + '.json')); } catch {}
+    out.push({ ...inst, mods, worlds, versionInstalled });
+  }
+  out.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+  res.json({ ok: true, instances: out });
+}));
+
+app.post('/api/instances', asyncRoute(async (req, res) => {
+  const { name, version, description } = req.body;
+  if (!name || !version) throw new Error('Нужны название и версия');
+  const inst = createInstance({ name: String(name).slice(0, 64), version, description: String(description || '').slice(0, 300) });
+  await fsp.mkdir(path.join(INSTANCES, inst.id, 'game'), { recursive: true });
+  res.json({ ok: true, instance: inst });
+}));
+
+app.post('/api/instances/update', asyncRoute(async (req, res) => {
+  const inst = updateInstance(req.body.id, req.body.patch || {});
+  if (!inst) throw new Error('Не найдена');
+  res.json({ ok: true, instance: inst });
+}));
+
+app.post('/api/instances/delete', asyncRoute(async (req, res) => {
+  const inst = getInstance(req.body.id);
+  if (!inst) throw new Error('Не найдена');
+  removeInstance(inst.id);
+  if (req.body.deleteFiles) await fsp.rm(path.join(INSTANCES, inst.id), { recursive: true, force: true });
+  ok(res);
+}));
+
+app.get('/api/instances/:id/icon', (req, res) => {
+  const file = path.join(INSTANCES, req.params.id, 'icon.png');
+  if (!fs.existsSync(file)) return res.status(404).end();
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'no-cache');
+  fs.createReadStream(file).pipe(res);
+});
+
+app.get('/api/instances/:id/files', asyncRoute(async (req, res) => {
+  const inst = getInstance(req.params.id);
+  if (!inst) throw new Error('Не найдена');
+  const sub = String(req.query.sub || 'mods').replace(/[^a-zA-Z0-9_\-]/g, '');
+  ok(res, { entries: await listDir(`instances:${inst.id}/game/${sub}`) });
+}));
+
+app.post('/api/instances/:id/icon', asyncRoute(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const buf = Buffer.concat(chunks);
+  const file = path.join(INSTANCES, req.params.id, 'icon.png');
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  await fsp.writeFile(file, buf);
+  updateInstance(req.params.id, { icon: 'icon.png' });
+  ok(res);
+}));
+
+// ---------- быстрая игра ----------
+async function scanWorlds() {
+  const roots = [{ key: 'game', dir: gameDir() }];
+  for (const inst of state.instances) roots.push({ key: 'inst:' + inst.id, dir: path.join(INSTANCES, inst.id, 'game') });
+  const worlds = [];
+  for (const r of roots) {
+    let names = [];
+    try { names = await fsp.readdir(path.join(r.dir, 'saves')); } catch { continue; }
+    for (const n of names) {
+      if (n.startsWith('.')) continue;
+      const level = path.join(r.dir, 'saves', n, 'level.dat');
+      let info = { levelName: n, version: '' };
+      try { info = readLevelDat(await fsp.readFile(level)); } catch {}
+      let st = null;
+      try { st = await fsp.stat(path.join(r.dir, 'saves', n)); } catch {}
+      worlds.push({
+        key: r.key + '/' + n,
+        folder: n,
+        name: info.levelName || n,
+        version: info.version || '',
+        root: r.key,
+        mtime: st?.mtimeMs || 0,
+        mtimeText: st ? new Date(st.mtimeMs).toLocaleString('ru-RU') : '',
+      });
+    }
+  }
+  worlds.sort((a, b) => b.mtime - a.mtime);
+  return worlds;
+}
+
+async function scanServers() {
+  const out = [];
+  const roots = [{ key: 'game', dir: gameDir() }];
+  for (const inst of state.instances) roots.push({ key: 'inst:' + inst.id, dir: path.join(INSTANCES, inst.id, 'game') });
+  for (const r of roots) {
+    try {
+      const list = readServersDat(await fsp.readFile(path.join(r.dir, 'servers.dat')));
+      for (const s of list) out.push({ ...s, root: r.key, source: 'servers.dat' });
+    } catch { /* нет файла */ }
+  }
+  return out;
+}
+
+app.get('/api/quickplay', asyncRoute(async (req, res) => {
+  const [worlds, servers] = await Promise.all([scanWorlds(), scanServers()]);
+  res.json({
+    ok: true,
+    worlds,
+    datServers: servers,
+    manualServers: state.quickplay.servers,
+    history: state.quickplay.history,
+  });
+}));
+
+app.post('/api/quickplay/servers', asyncRoute(async (req, res) => {
+  const { name, address } = req.body;
+  if (!address) throw new Error('Нужен адрес');
+  upsertServer({ name: name || address, address, lastPlayed: Date.now() });
+  ok(res, { servers: state.quickplay.servers });
+}));
+
+app.post('/api/quickplay/servers/delete', asyncRoute(async (req, res) => {
+  state.quickplay.servers = state.quickplay.servers.filter((s) => s.id !== req.body.id);
+  saveQuickplay();
+  ok(res, { servers: state.quickplay.servers });
+}));
+
+app.post('/api/quickplay/history/clear', (req, res) => {
+  state.quickplay.history = [];
+  saveQuickplay();
+  ok(res);
+});
+
+// ---------- пакеты / мастерская ----------
+app.post('/api/packs/analyze', asyncRoute(async (req, res) => {
+  ok(res, { pack: await analyzePack(req.body.id) });
+}));
+
+app.post('/api/packs/apply', asyncRoute(async (req, res) => {
+  ok(res, await applyPack(req.body.id, req.body));
+}));
+
+app.post('/api/packs/discard', asyncRoute(async (req, res) => {
+  await fsp.rm(uploadPath(req.body.id), { force: true }).catch(() => {});
+  ok(res);
+}));
+
+// ---------- друзья ----------
+app.get('/api/friends', (req, res) => {
+  res.json({ ok: true, code: friendCode(), friends: listFriends(), peers: peersOnline() });
+});
+
+app.post('/api/friends/add', (req, res) => {
+  // локально просто добавляем; заявка уходит по WS (фронт)
+  ok(res, { code: friendCode() });
+});
+
+app.post('/api/friends/accept', (req, res) => {
+  const f = addFriendLocal({ id: req.body.id, name: req.body.name, code: req.body.code || '' });
+  res.json({ ok: true, friends: listFriends() });
+});
+
+app.post('/api/friends/remove', (req, res) => {
+  deleteFriend(req.body.id);
+  res.json({ ok: true, friends: listFriends() });
+});
+
+app.get('/api/friends/session', asyncRoute(async (req, res) => {
+  const nets = os.networkInterfaces();
+  const lanIps = [];
+  for (const [name, addrs] of Object.entries(nets)) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal) lanIps.push({ iface: name, ip: a.address });
+      if (a.family === 'IPv6' && !a.internal && !a.address.startsWith('fe80')) lanIps.push({ iface: name, ip: a.address });
+    }
+  }
+  const lastWithPort = [...runs.values()].filter((r) => r.lanPort).sort((a, b) => b.startedAt - a.startedAt)[0];
+  res.json({
+    ok: true,
+    lanIps,
+    hostname: os.hostname(),
+    detectedPort: lastWithPort?.lanPort || 0,
+    activeRuns: [...runs.values()].filter((r) => r.exitCode === null).map((r) => ({ id: r.id, label: r.label, lanPort: r.lanPort })),
+  });
+}));
+
+// ---------- прокси (фолбэк для CORS при локальном запуске) ----------
+const PROXY_ALLOW = [
+  /^https:\/\/([a-z0-9.-]+\.)?mojang\.com\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?minecraft\.net\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?minecraftservices\.com\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?xboxlive\.com\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?microsoftonline\.com\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?microsoft\.com\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?modrinth\.com\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?curseforge\.com\//i,
+  /^https:\/\/([a-z0-9.-]+\.)?forgecdn\.net\//i,
+  /^https:\/\/api\.cfwidget\.com\//i,
+  /^https:\/\/meta\.fabricmc\.net\//i,
+  /^https:\/\/meta\.quiltmc\.org\//i,
+  /^https:\/\/libraries\.minecraft\.net\//i,
+  /^https:\/\/resources\.download\.minecraft\.net\//i,
+  /^https:\/\/piston-[a-z]+\.mojang\.com\//i,
+  /^https:\/\/launchermeta\.mojang\.com\//i,
+  /^https:\/\/sessionserver\.mojang\.com\//i,
+  /^https:\/\/api\.ipify\.org\//i,
+];
+
+async function proxyFetch(url, { method = 'GET', headers = {}, body = null } = {}) {
+  if (!PROXY_ALLOW.some((re) => re.test(url))) throw new Error('URL вне белого списка: ' + url);
+  const res = await fetch(url, { method, headers, body, redirect: 'follow' });
+  const buf = Buffer.from(await res.arrayBuffer());
+  const hdrs = {};
+  for (const k of ['content-type', 'content-length', 'etag', 'last-modified', 'x-remaining-minutes']) {
+    if (res.headers.get(k)) hdrs[k] = res.headers.get(k);
+  }
+  return { status: res.status, headers: hdrs, body: buf.toString('base64'), base64: true };
+}
+
+app.post('/api/proxy', asyncRoute(async (req, res) => {
+  const { url, method = 'GET', headers = {}, bodyBase64 } = req.body || {};
+  const body = bodyBase64 ? Buffer.from(bodyBase64, 'base64') : null;
+  const r = await proxyFetch(url, { method, headers, body });
+  res.json(r);
+}));
+
+app.get('/api/proxy', asyncRoute(async (req, res) => {
+  const r = await proxyFetch(String(req.query.url || ''), { method: 'GET' });
+  res.status(r.status).json(r);
+}));
+
+// ---------- статика ----------
+app.use(express.static(path.join(ROOT, 'public'), { index: 'index.html', maxAge: '5m' }));
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'Не найдено: ' + req.path });
+  res.sendFile(path.join(ROOT, 'public', 'index.html'));
+});
+
+// ---------- HTTP + WS ----------
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('connection', (ws) => {
+  wsClients.add(ws);
+  handleConnection(ws);
+  ws.on('close', () => wsClients.delete(ws));
+  ws.on('error', () => wsClients.delete(ws));
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Alternate Launcher сервер: http://0.0.0.0:${PORT}`);
+  console.log(`Игровая папка: ${gameDir()}`);
+  const j = findJava();
+  console.log(j ? `Java: ${j.path} (major ${j.major})` : 'Java не найдена — установите её и укажите в настройках');
+});
