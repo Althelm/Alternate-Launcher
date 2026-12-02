@@ -141,6 +141,13 @@ mod tests {
     #[test] fn offline_uuid_matches_mojang_and_legacy() {
         assert_eq!(offline_uuid("Steve"), "5627dd98-e6be-3c21-b8a8-e92344183641");
     }
+    #[test] fn shared_asset_is_downloaded_once() {
+        use minecraft_java_rs_core::net::downloader::{deduplicate, DownloadItem};
+        let item = DownloadItem { path: "assets/aa/hash".into(), folder: "assets/aa".into(), name: "hash".into(), url: "https://example.test/a".into(), size: 10, r#type: None, sha1: Some("abc".into()) };
+        assert_eq!(deduplicate(vec![item.clone(), item.clone()]).unwrap().len(), 1);
+        let mut conflicting = item.clone(); conflicting.sha1 = Some("other".into());
+        assert!(deduplicate(vec![item, conflicting]).is_err());
+    }
     #[test] fn java_paths_and_links_cannot_escape_runtime() {
         use minecraft_java_rs_core::game::java::{safe_java_link, safe_java_path};
         assert!(safe_java_path("lib/server/libjvm.so"));

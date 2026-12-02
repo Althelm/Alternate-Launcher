@@ -39,6 +39,24 @@ pub struct DownloadItem {
     pub sha1: Option<String>,
 }
 
+/// Asset indexes may contain many names for the same content hash. Only one
+/// task may write a given temporary path; conflicting metadata is an error.
+pub fn deduplicate(items: Vec<DownloadItem>) -> Result<Vec<DownloadItem>, LaunchError> {
+    let mut seen: std::collections::HashMap<PathBuf, (Option<String>, String)> = std::collections::HashMap::new();
+    let mut unique = Vec::with_capacity(items.len());
+    for item in items {
+        if let Some((sha1, url)) = seen.get(&item.path) {
+            if sha1 != &item.sha1 || (sha1.is_none() && url != &item.url) {
+                return Err(LaunchError::InvalidData("Conflicting downloads for the same path".into()));
+            }
+            continue;
+        }
+        seen.insert(item.path.clone(), (item.sha1.clone(), item.url.clone()));
+        unique.push(item);
+    }
+    Ok(unique)
+}
+
 // ── Downloader ────────────────────────────────────────────────────────────────
 
 pub struct Downloader {
@@ -84,6 +102,7 @@ impl Downloader {
         items: Vec<DownloadItem>,
         event_tx: tokio::sync::mpsc::Sender<LaunchEvent>,
     ) -> Result<(), LaunchError> {
+        let items = deduplicate(items)?;
         if items.is_empty() {
             return Ok(());
         }
@@ -111,7 +130,7 @@ impl Downloader {
 
                 fetch_one(client, &item, &dl)
                     .await
-                    .map_err(LaunchError::Download)?;
+                    .map_err(|e| LaunchError::InvalidData(format!("Download {}: {e}", item.path.display())))?;
 
                 let done = comp.fetch_add(1, Ordering::Relaxed) as u64 + 1;
                 tx.send(LaunchEvent::Progress {
@@ -327,6 +346,7 @@ async fn fetch_one(
         if let Err(e) = file.flush().await {
             return Err(DownloadError::Io(e));
         }
+        drop(file);
 
         // ── Checksum ──────────────────────────────────────────────────────────
         if let Some(expected) = &item.sha1 {
