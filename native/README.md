@@ -4,7 +4,7 @@
 
 ## Запуск
 
-Нужен Rust stable и системные зависимости графики/windowing; на Linux — библиотеки X11/Wayland и OpenGL. Из корня репозитория:
+Нужен Rust stable и системные зависимости графики/windowing; на Linux — библиотеки X11/Wayland и OpenGL, включая `libxkbcommon-x11` для X11. Из корня репозитория:
 
 ```sh
 cargo test --manifest-path native/Cargo.toml
