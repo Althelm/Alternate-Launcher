@@ -13,7 +13,7 @@ pub struct Library {
 #[derive(Debug)]
 pub struct Account { pub id: String, pub name: String, pub kind: String }
 #[derive(Debug)]
-pub struct Instance { pub name: String, pub version: String, pub loader: String }
+pub struct Instance { pub id: String, pub name: String, pub version: String, pub loader: String }
 #[derive(Debug)]
 pub struct World { pub name: String, pub location: String }
 
@@ -58,7 +58,7 @@ fn worlds(root: &Path, location: &str, output: &mut Vec<World>, warnings: &mut V
         }
     }
 }
-fn safe_id(id: &str) -> bool {
+pub fn safe_id(id: &str) -> bool {
     let mut components = Path::new(id).components();
     matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none()
         && !id.contains(['/', '\\']) && id != "." && id != ".."
@@ -82,13 +82,28 @@ impl Library {
             } else { lib.warnings.push("accounts.json: отсутствует список accounts".into()); }
         }
         worlds(&global, "Основная игра", &mut lib.worlds, &mut lib.warnings);
+        let native_worlds = root.join("native-worlds");
+        match fs::read_dir(&native_worlds) {
+            Ok(entries) => for entry in entries {
+                match entry {
+                    Ok(entry) if entry.path().is_dir() => {
+                        let version = entry.file_name().to_string_lossy().into_owned();
+                        worlds(&entry.path(), &format!("Новая игра {version}"), &mut lib.worlds, &mut lib.warnings);
+                    }
+                    Ok(_) => {},
+                    Err(e) => lib.warnings.push(format!("Не удалось прочитать папку новых игр: {e}")),
+                }
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(e) => lib.warnings.push(format!("Не удалось прочитать новые игры: {e}")),
+        }
         if let Some(value) = read_json(root, "instances.json", &mut lib.warnings) {
             if let Some(instances) = value.as_array() {
                 for instance in instances {
                     let id = text(instance, "id");
                     let name = text(instance, "name");
                     let label = if name.is_empty() { id } else { name };
-                    lib.instances.push(Instance { name: label.into(), version: text(instance, "version").into(), loader: text(instance, "loader").into() });
+                    lib.instances.push(Instance { id: id.into(), name: label.into(), version: text(instance, "version").into(), loader: text(instance, "loader").into() });
                     if safe_id(id) { worlds(&root.join("instances").join(id).join("game"), label, &mut lib.worlds, &mut lib.warnings); }
                     else { lib.warnings.push(format!("Сборка «{label}»: небезопасный идентификатор, миры пропущены")); }
                 }

@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod data;
+mod launch;
 
 use data::{data_dir, Library};
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, RichText, Vec2};
@@ -11,7 +12,18 @@ const MUTED: Color32 = Color32::from_rgb(167, 170, 179);
 #[derive(Clone, Copy, PartialEq)]
 enum Page { Home, Instances, Worlds, Accounts }
 
-struct App { root: PathBuf, library: Library, page: Page }
+struct App {
+    root: PathBuf,
+    library: Library,
+    page: Page,
+    username: String,
+    version: String,
+    selected_instance: Option<String>,
+    memory_mb: u32,
+    java_path: String,
+    status: String,
+    launch_rx: Option<std::sync::mpsc::Receiver<launch::Update>>,
+}
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, root: PathBuf) -> Self {
         let mut fonts = FontDefinitions::default();
@@ -25,7 +37,10 @@ impl App {
         visuals.selection.bg_fill = ORANGE;
         cc.egui_ctx.set_visuals(visuals);
         let library = Library::load(&root);
-        Self { root, library, page: Page::Home }
+        let username = library.accounts.iter().find(|a| a.id == library.active_id && a.kind == "offline")
+            .map(|a| a.name.clone()).unwrap_or_else(|| "Player".into());
+        Self { root, library, page: Page::Home, username, version: "1.21.1".into(), selected_instance: None,
+            memory_mb: 4096, java_path: String::new(), status: String::new(), launch_rx: None }
     }
     fn heading(ui: &mut egui::Ui, title: &str, detail: &str) {
         ui.add_space(8.0);
@@ -46,6 +61,17 @@ impl App {
 }
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let mut finished = false;
+        if let Some(rx) = &self.launch_rx {
+            for update in rx.try_iter() {
+                match update {
+                    launch::Update::Status(message) => self.status = message,
+                    launch::Update::Finished(message) => { self.status = message; finished = true; }
+                }
+            }
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        }
+        if finished { self.launch_rx = None; }
         egui::SidePanel::left("navigation").resizable(false).exact_width(190.0).frame(
             egui::Frame::none().fill(Color32::from_rgb(24, 25, 30)).inner_margin(16.0)
         ).show(ctx, |ui| {
@@ -67,13 +93,77 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 match self.page {
                     Page::Home => {
-                        Self::heading(ui, "Главная", "Ваша библиотека Minecraft");
-                        egui::Frame::none().fill(Color32::from_rgb(40, 34, 33)).rounding(10.0).inner_margin(20.0).show(ui, |ui| {
-                            ui.set_min_width((ui.available_width() - 40.0).max(0.0));
-                            ui.label(RichText::new("Нативный лаунчер в разработке").size(20.0).strong());
+                        Self::heading(ui, "Главная", "Экспериментальный запуск Minecraft Java Edition");
+                        ui.label(RichText::new("Играть в vanilla").size(20.0).strong());
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Пока доступен только офлайн-профиль. Для серверов с проверкой лицензии нужен вход Microsoft, он ещё не перенесён.").color(MUTED));
+                        ui.add_space(12.0);
+                        ui.add_enabled_ui(self.launch_rx.is_none(), |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label("Ник");
+                                ui.add(egui::TextEdit::singleline(&mut self.username).desired_width(180.0).hint_text("Player"));
+                                egui::ComboBox::from_id_source("offline-accounts").selected_text("Сохранённые офлайн-аккаунты").show_ui(ui, |ui| {
+                                    for account in self.library.accounts.iter().filter(|a| a.kind == "offline") {
+                                        if ui.selectable_label(false, &account.name).clicked() { self.username = account.name.clone(); }
+                                    }
+                                });
+                            });
                             ui.add_space(8.0);
-                            ui.label("Эта версия только читает данные старого лаунчера. Запуск игры, вход и установка пока не перенесены.");
+                            egui::ComboBox::from_label("Игровая папка")
+                                .selected_text(self.selected_instance.as_ref().and_then(|id| self.library.instances.iter().find(|i| &i.id == id)).map(|i| i.name.as_str()).unwrap_or("Новая отдельная игра"))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.selected_instance, None, "Новая отдельная игра");
+                                    for instance in &self.library.instances {
+                                        ui.selectable_value(&mut self.selected_instance, Some(instance.id.clone()), &instance.name);
+                                    }
+                                });
+                            if let Some(instance) = self.selected_instance.as_ref().and_then(|id| self.library.instances.iter().find(|i| &i.id == id)) {
+                                ui.label(format!("Версия сборки: {}   ·   Загрузчик: {}", instance.version, if instance.loader.is_empty() { "Vanilla" } else { &instance.loader }));
+                                if !instance.loader.is_empty() { ui.colored_label(Color32::from_rgb(255, 183, 112), "Запуск сборок с загрузчиками пока не перенесён."); }
+                                ui.label(RichText::new("При запуске Minecraft использует существующую папку и может изменять миры и настройки игры.").color(MUTED));
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.label("Версия");
+                                    ui.add(egui::TextEdit::singleline(&mut self.version).desired_width(120.0));
+                                    ui.label(RichText::new("Релиз 1.13 или новее").color(MUTED));
+                                });
+                            }
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.label("Память, МБ");
+                                ui.add(egui::DragValue::new(&mut self.memory_mb).clamp_range(512..=65536).speed(128));
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Java (необязательно)");
+                                ui.add(egui::TextEdit::singleline(&mut self.java_path).desired_width(280.0).hint_text("Автоматически"));
+                            });
+                            ui.add_space(12.0);
+                            if ui.add_sized([180.0, 40.0], egui::Button::new(RichText::new("Играть").strong()).fill(ORANGE)).clicked() {
+                                let selected = self.selected_instance.as_ref().and_then(|id| self.library.instances.iter().find(|i| &i.id == id));
+                                let result = if let Some(instance) = selected {
+                                    if !data::safe_id(&instance.id) { Err("Небезопасный идентификатор сборки".to_owned()) }
+                                    else if !instance.loader.is_empty() { Err("Сборки с загрузчиками пока не поддерживаются".to_owned()) }
+                                    else {
+                                        let dir = self.root.join("instances").join(&instance.id).join("game");
+                                        launch::ensure_no_mods(&dir).map(|()| (instance.version.clone(), dir))
+                                    }
+                                } else if self.selected_instance.is_some() { Err("Сборка не найдена; обновите библиотеку".to_owned()) }
+                                else { Ok((self.version.trim().to_owned(), self.root.join("native-worlds").join(self.version.trim()))) };
+                                match result {
+                                    Ok((version, game_dir)) => {
+                                        let request = launch::Request { data_root: self.root.clone(), game_dir, version, username: self.username.trim().into(), memory_mb: self.memory_mb,
+                                            java_path: if self.java_path.trim().is_empty() { None } else { Some(self.java_path.trim().into()) } };
+                                        match launch::start(request) {
+                                            Ok(rx) => { self.status = "Подготовка…".into(); self.launch_rx = Some(rx); }
+                                            Err(error) => self.status = error,
+                                        }
+                                    }
+                                    Err(error) => self.status = error,
+                                }
+                            }
                         });
+                        ui.add_space(10.0);
+                        if !self.status.is_empty() { ui.label(&self.status); }
                         ui.add_space(24.0);
                         ui.label(RichText::new("Библиотека").size(19.0).strong());
                         ui.add_space(12.0);
