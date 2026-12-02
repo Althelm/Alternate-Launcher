@@ -184,12 +184,17 @@ mod tests {
         let opts = options(Request { data_root: root.clone(), game_dir: game, version: "1.20.4".into(), username: "Player".into(), memory_mb: 2048, java_path: None }).unwrap();
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let logs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let rendered = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let result: Result<(), String> = rt.block_on(async {
             let (tx, mut rx) = tokio::sync::mpsc::channel(512);
             let collector = logs.clone();
+            let started = rendered.clone();
             tokio::spawn(async move {
                 while let Some(event) = rx.recv().await {
                     if let LaunchEvent::Data(line) | LaunchEvent::Error(line) = event {
+                        if line.contains("Created:") && line.contains("minecraft:textures/atlas/") {
+                            started.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
                         let mut logs = collector.lock().unwrap();
                         if logs.len() == 80 { logs.remove(0); }
                         logs.push(line);
@@ -205,8 +210,7 @@ mod tests {
             let exited = child.try_wait().map_err(|e| e.to_string())?;
             if exited.is_none() { let _ = child.kill().await; let _ = child.wait().await; }
             if let Some(status) = exited { return Err(format!("Minecraft exited early: {status}")); }
-            let found = logs.lock().unwrap().iter().any(|line| line.contains("Setting user:") || line.contains("Backend library:"));
-            if !found { return Err("Minecraft process was alive but no startup marker was observed".into()); }
+            if !rendered.load(std::sync::atomic::Ordering::Relaxed) { return Err("Minecraft process was alive but no rendered atlas was observed".into()); }
             Ok(())
         });
         if result.is_err() { eprintln!("Game output: {}", logs.lock().unwrap().join("\n")); }
