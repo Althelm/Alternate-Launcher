@@ -32,6 +32,14 @@ struct App {
     logo: TextureHandle,
 }
 
+/// Keep arbitrary legacy names from stretching the launch controls off-screen.
+fn shorten(value: &str, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars { return value.to_owned(); }
+    let mut result: String = value.chars().take(max_chars.saturating_sub(1)).collect();
+    result.push('…');
+    result
+}
+
 /// Constructing a launch request stays independent from the visual layout.
 fn launch_request(root: &Path, library: &Library, selected_instance: Option<&str>, version: &str, username: &str, memory_mb: u32, java_path: &str) -> Result<launch::Request, String> {
     let (version, game_dir) = if let Some(id) = selected_instance {
@@ -185,9 +193,10 @@ impl App {
         ui.label(RichText::new("Версия или сборка").font(bold(11.)).color(MUTED));
         let selection = self.selected_instance.as_ref().and_then(|id| self.library.instances.iter().find(|i| &i.id == id))
             .map(|i| format!("{}  ·  {}", i.name, i.version)).unwrap_or_else(|| format!("Minecraft {}", self.version));
+        let selection = shorten(&selection, 25);
         egui::ComboBox::from_id_source("play-choice").width(width).selected_text(selection).show_ui(ui, |ui| {
-            ui.selectable_value(&mut self.selected_instance, None, format!("Minecraft {}  ·  новая игра", self.version));
-            for instance in &self.library.instances { ui.selectable_value(&mut self.selected_instance, Some(instance.id.clone()), format!("{}  ·  {}", instance.name, instance.version)); }
+            ui.selectable_value(&mut self.selected_instance, None, shorten(&format!("Minecraft {}  ·  новая игра", self.version), 48));
+            for instance in &self.library.instances { ui.selectable_value(&mut self.selected_instance, Some(instance.id.clone()), shorten(&format!("{}  ·  {}", instance.name, instance.version), 48)).on_hover_text(format!("{}  ·  {}", instance.name, instance.version)); }
         });
     }
     fn profile(&mut self, ui: &mut egui::Ui, width: f32) {
@@ -373,6 +382,11 @@ fn main() -> eframe::Result<()> {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+    #[test]
+    fn long_unicode_names_are_shortened_safely() {
+        assert_eq!(shorten("Мой мир", 10), "Мой мир");
+        assert_eq!(shorten("Длинное название сборки", 8), "Длинное…");
+    }
     #[test]
     fn new_game_preserves_launch_parameters() {
         let library = Library::default();
