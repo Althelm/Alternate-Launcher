@@ -1,5 +1,5 @@
 // Аккаунты: оффлайн, официальный вход Microsoft (device code), скины, переключение.
-import { api, nf, b64 } from '../net.js';
+import { api, nf } from '../net.js';
 import { S, refreshAccounts } from '../state.js';
 import { esc, toast, openModal, confirmDialog } from '../ui.js';
 import { ic } from '../icons.js';
@@ -8,7 +8,7 @@ export async function render(root) {
   await refreshAccounts();
   root.innerHTML = `
     <div class="view-head">
-      <div><h1>Аккаунты</h1><p>Оффлайн-ники или официальный вход через Microsoft/Mojang (связь с серверами Mojang), загрузка скина.</p></div>
+      <div><h1>Аккаунты</h1><p>Управляйте профилями, выбирайте активный аккаунт и меняйте скины.</p></div>
       <div class="actions">
         <button class="btn" id="a-offline">+ Оффлайн</button>
         <button class="btn primary" id="a-ms">${ic('shield')} Войти через Microsoft</button>
@@ -33,23 +33,20 @@ function draw(root) {
     return `
     <div class="card" data-id="${esc(a.id)}">
       <div class="row">
-        <div class="skin-preview" style="width:74px;height:124px">
-          <div class="ph-ico">${ic('user', 44)}</div>
-          <img src="/api/skins/${encodeURIComponent(a.uuid)}?t=${a.lastUsed || 0}" alt="" onerror="this.remove()">
-        </div>
+        <div class="account-portrait">${a.skin?.file ? skinFace(`/api/skins/${encodeURIComponent(a.uuid)}?t=${a.skin.updatedAt || 0}`, a.skin.height) : ic('user', 30)}</div>
         <div style="flex:1;min-width:0">
-          <div class="row"><h4 style="margin:0">${esc(a.name)}</h4>
+          <div class="row"><h4 style="margin:0">${esc(a.label || a.name)}</h4>
             ${active ? '<span class="badge installed">активный</span>' : ''}
             <span class="badge ${a.type === 'microsoft' ? 'release' : 'old'}">${a.type === 'microsoft' ? 'официальный' : 'оффлайн'}</span>
           </div>
-          <div class="sub mono" style="margin-top:6px">UUID: ${esc(a.uuid)}</div>
-          <div class="sub">Скин: ${a.skin?.file ? esc(a.skin.model || 'auto') : 'стандартный'}</div>
-          ${a.type === 'microsoft' ? `<div class="sub">Токен: ${a.tokenExpired ? '<b class="danger-txt">истёк</b>' : 'ok'}</div>` : ''}
+          <div class="sub" style="margin-top:6px">${esc(a.name)} · ${a.skin?.file ? 'свой скин' : 'стандартный скин'}</div>
+          ${a.type === 'microsoft' && a.tokenExpired ? '<div class="sub danger-txt">Требуется обновить вход</div>' : ''}
         </div>
       </div>
       <div class="card-actions">
         ${!active ? '<button class="btn sm primary" data-act="use">Выбрать</button>' : ''}
-        <label class="btn sm">${ic('image')} Скин<input type="file" accept="image/png" data-act="skin" hidden></label>
+        <button class="btn sm" data-act="skin">${ic('image')} Скин</button>
+        <button class="btn sm" data-act="edit">${ic('pencil')} Изменить</button>
         ${a.type === 'microsoft' ? `<button class="btn sm" data-act="refresh">${ic('refresh')} Токен</button>` : ''}
         <button class="btn sm danger" data-act="del">Удалить</button>
       </div>
@@ -66,7 +63,8 @@ function draw(root) {
       draw(root);
       updateTop();
     });
-    card.querySelector('[data-act="skin"]')?.addEventListener('change', (e) => uploadSkin(acc, e.target.files[0], root));
+    card.querySelector('[data-act="skin"]')?.addEventListener('click', () => openSkinPicker(acc, root));
+    card.querySelector('[data-act="edit"]')?.addEventListener('click', () => openEditAccount(acc, root));
     card.querySelector('[data-act="refresh"]')?.addEventListener('click', async (e) => {
       const btn = e.target; btn.disabled = true; btn.textContent = '…';
       try {
@@ -95,17 +93,82 @@ async function updateTop() {
   const { activeAccount } = await import('../state.js');
   const acc = activeAccount();
   const el = document.getElementById('top-account-name');
-  if (el) el.textContent = acc ? acc.name : 'Гость';
+  if (el) el.textContent = acc ? (acc.label || acc.name) : 'Гость';
   const av = document.getElementById('top-avatar');
   if (av) {
-    av.innerHTML = '';
-    if (acc) {
-      const img = document.createElement('img');
-      img.src = `/api/skins/${encodeURIComponent(acc.uuid)}?t=${Date.now()}`;
-      img.onerror = () => img.remove();
-      av.appendChild(img);
-    }
+    av.innerHTML = acc?.skin?.file ? skinFace(`/api/skins/${encodeURIComponent(acc.uuid)}?t=${acc.skin.updatedAt || 0}`, acc.skin.height) : '';
   }
+}
+
+function skinFace(url, height = 64) {
+  const vertical = height === 32 ? '400%' : '800%';
+  const y = height === 32 ? '33.333%' : '14.286%';
+  return `<span class="skin-face" aria-hidden="true" style="--skin:url('${esc(url)}');--skin-vertical:${vertical};--skin-y:${y}"><span></span></span>`;
+}
+
+// Отрисовываем переднюю сторону скина, а не растягиваем PNG-атлас целиком.
+function drawSkinFigures(root) {
+  root.querySelectorAll('.skin-figure').forEach(canvas => {
+    const image = new Image();
+    image.onload = () => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, 16, 32); ctx.imageSmoothingEnabled = false;
+      const part = (sx, sy, sw, sh, dx, dy, dw = sw) => ctx.drawImage(image, sx, sy, sw, sh, dx, dy, dw, sh);
+      const slim = canvas.dataset.model === 'slim';
+      const aw = slim ? 3 : 4;
+      part(8, 8, 8, 8, 4, 0); part(20, 20, 8, 12, 4, 8);
+      part(44, 20, aw, 12, 4 - aw, 8); part(4, 20, 4, 12, 4, 20);
+      if (canvas.dataset.height === '32') {
+        part(44, 20, aw, 12, 12, 8); part(4, 20, 4, 12, 8, 20);
+      } else {
+        part(36, 52, aw, 12, 12, 8); part(20, 52, 4, 12, 8, 20);
+        part(20, 36, 8, 12, 4, 8); part(44, 36, aw, 12, 4 - aw, 8);
+        part(52, 52, aw, 12, 12, 8); part(4, 36, 4, 12, 4, 20); part(4, 52, 4, 12, 8, 20);
+      }
+      part(40, 8, 8, 8, 4, 0);
+    };
+    image.src = canvas.dataset.src;
+  });
+}
+
+function openEditAccount(acc, root) {
+  const offline = acc.type === 'offline';
+  const m = openModal({
+    title: 'Изменить профиль',
+    sub: offline ? 'При смене ника изменится игровой UUID. Миры и настройки могут воспринимать его как нового игрока.' : 'Игровой ник Microsoft меняется только в профиле Minecraft. Здесь можно изменить название в лаунчере.',
+    body: `${offline ? `<div class="field"><label for="edit-name">Игровой ник</label><input class="input" id="edit-name" maxlength="16" value="${esc(acc.name)}"></div>` : ''}
+      <div class="field"><label for="edit-label">Название в лаунчере</label><input class="input" id="edit-label" maxlength="32" value="${esc(acc.label || '')}" placeholder="Необязательно"></div>`,
+    actions: [{ label: 'Отмена', ghost: true }, { label: 'Сохранить', primary: true, onClick: async close => {
+      await api('/api/accounts/update', { method: 'POST', body: { id: acc.id, name: offline ? m.body.querySelector('#edit-name').value.trim() : acc.name, label: m.body.querySelector('#edit-label').value.trim() } });
+      await refreshAccounts(); close(); draw(root); updateTop(); toast('Профиль обновлён');
+    } }],
+  });
+}
+
+async function openSkinPicker(acc, root) {
+  let skins;
+  try { skins = (await api('/api/skins/recent')).skins; }
+  catch (e) { toast('Не удалось загрузить скины', e.message, 'err'); return; }
+  const m = openModal({
+    title: 'Скины',
+    sub: 'Выберите недавно загруженный скин или добавьте PNG размером 64×64 или 64×32.',
+    body: `<label class="btn primary skin-upload">${ic('upload')} Загрузить скин<input type="file" accept="image/png,.png" id="skin-file" hidden></label>
+      <h3 class="recent-heading">Недавно загруженные</h3>
+      ${skins.length ? `<div class="skin-history">${skins.map(s => `<button class="skin-choice" data-skin="${esc(s.id)}" title="Применить скин" aria-label="Применить скин, загруженный ${esc(new Date(s.uploadedAt).toLocaleString('ru-RU'))}"><canvas class="skin-figure" width="16" height="32" data-src="/api/skins/recent/${esc(s.id)}" data-model="${esc(s.model)}" data-height="${s.height === 32 ? 32 : 64}" aria-hidden="true"></canvas><span>${esc(s.model === 'slim' ? 'Тонкие руки' : s.model === 'classic' ? 'Обычные руки' : 'Авто')}</span></button>`).join('')}</div>` : '<p class="hint">Здесь появятся ваши последние загруженные скины.</p>'}`,
+    actions: [{ label: 'Закрыть', ghost: true }],
+  });
+  drawSkinFigures(m.body);
+  m.body.querySelector('#skin-file').onchange = (event) => { const file = event.target.files[0]; m.close(); uploadSkin(acc, file, root); };
+  m.body.querySelectorAll('[data-skin]').forEach(button => button.onclick = async () => {
+    button.disabled = true;
+    try {
+      const r = await api('/api/skins/apply', { method: 'POST', body: { accountId: acc.id, id: button.dataset.skin } });
+      await refreshAccounts(); m.close(); draw(root); updateTop();
+      if (acc.type === 'microsoft' && !r.mojang) toast('Скин сохранён локально', r.mojangError || 'Не удалось обновить скин на серверах Mojang', 'warn', 8000);
+      else toast('Скин выбран', acc.type === 'offline' ? 'Сохранён локально' : 'Обновлён на серверах Mojang');
+    } catch (e) { toast('Не удалось применить скин', e.message, 'err'); button.disabled = false; }
+  });
 }
 
 function openOffline(root) {
@@ -131,7 +194,7 @@ function openOffline(root) {
 
 async function uploadSkin(acc, file, root) {
   if (!file) return;
-  if (file.type !== 'image/png') { toast('Только PNG', '', 'warn'); return; }
+  if (file.type && file.type !== 'image/png') { toast('Только PNG', '', 'warn'); return; }
   if (file.size > 2 * 1024 * 1024) { toast('Слишком большой файл', 'до 2 МБ', 'warn'); return; }
   const buf = new Uint8Array(await file.arrayBuffer());
   const sig = [0x89, 0x50, 0x4e, 0x47];
@@ -153,6 +216,7 @@ async function uploadSkin(acc, file, root) {
     else toast('Скин сохранён', 'Для оффлайн-аккаунта хранится локально (на серверах Mojang не отображается)');
     await refreshAccounts();
     draw(root);
+    updateTop();
   } catch (e) {
     toast('Ошибка загрузки скина', e.message, 'err', 8000);
   }
@@ -171,7 +235,7 @@ function chooseSkinModel(acc) {
       actions: [{ label: 'Отмена', ghost: true, onClick: (close) => { close(); resolve(null); } }],
       onClose: () => resolve(null),
     });
-    m.body.querySelectorAll('[data-model]').forEach((b) => b.onclick = () => { const v = b.dataset.model; m.close(); resolve(v); });
+    m.body.querySelectorAll('[data-model]').forEach((b) => b.onclick = () => { const v = b.dataset.model; resolve(v); m.close(); });
   });
 }
 

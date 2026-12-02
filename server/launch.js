@@ -12,7 +12,7 @@ import { state, pushHistory, getInstance } from './store.js';
 import { bundledJavas, javaForMajor } from './java.js';
 
 const LAUNCHER_NAME = 'alternate-launcher';
-const LAUNCHER_VERSION = '1.0.2';
+const LAUNCHER_VERSION = '1.1.0';
 
 const OS_KEY = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
 const OS_NAME = OS_KEY;
@@ -697,13 +697,14 @@ export const wsClients = new Set();
 
 export async function patchOptions(gd, patch) {
   const file = path.join(gd, 'options.txt');
-  try {
-    let text = await fsp.readFile(file, 'utf8');
-    for (const [k, v] of Object.entries(patch)) {
-      const re = new RegExp(`^${k}:.*$`, 'm');
-      if (re.test(text)) text = text.replace(re, `${k}:${v}`);
-      else text += `\n${k}:${v}`;
-    }
-    await fsp.writeFile(file, text);
-  } catch { /* нет файла — игнорируем */ }
+  let text = '';
+  try { text = await fsp.readFile(file, 'utf8'); }
+  catch (err) { if (err.code !== 'ENOENT') throw err; }
+  for (const [k, v] of Object.entries(patch)) {
+    const re = new RegExp(`^${k}:.*$`, 'm');
+    if (re.test(text)) text = text.replace(re, `${k}:${v}`);
+    else text += `${text && !text.endsWith('\n') ? '\n' : ''}${k}:${v}\n`;
+  }
+  await fsp.mkdir(gd, { recursive: true });
+  await fsp.writeFile(file, text);
 }

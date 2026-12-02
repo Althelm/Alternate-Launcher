@@ -26,6 +26,9 @@ jobs:
       - name: Установка зависимостей
         run: npm ci
 
+      - name: Проверка аккаунтов, скинов и интерфейса
+        run: node --test tests/*.test.js
+
       - name: Сборка EXE (Windows x64, cross-compile)
         run: npm run build:exe
 

@@ -76,7 +76,6 @@ export async function render(root) {
         </div>
         <label class="check mb"><input type="checkbox" id="s-fs" ${st.resolution.fullscreen ? 'checked' : ''}> Полноэкранный режим по умолчанию</label>
         <label class="check mb"><input type="checkbox" id="s-demo" ${st.demo ? 'checked' : ''}> Режим демо</label>
-        <label class="check mb"><input type="checkbox" id="s-close" ${st.closeAfterLaunch ? 'checked' : ''}> Закрывать лаунчер после запуска игры</label>
         <label class="check mb"><input type="checkbox" id="s-snaps" ${st.showSnapshots ? 'checked' : ''}> Показывать снапшоты в списке версий</label>
 
         <h3 class="mt">${ic('refresh')} Сборщик мусора</h3>
@@ -106,8 +105,8 @@ export async function render(root) {
         <div class="field">
           <label>Акцентный цвет</label>
           <div class="row">
-            <input type="color" id="s-accent" value="${esc(st.accent || '#4ade80')}">
-            <span class="mono small" id="s-accentv">${esc(st.accent || '#4ade80')}</span>
+            <input type="color" id="s-accent" value="${esc(st.accent || '#00a9fe')}">
+            <span class="mono small" id="s-accentv">${esc(st.accent || '#00a9fe')}</span>
             <button class="btn sm" data-accent="#4ade80">Зелёный</button>
             <button class="btn sm" data-accent="#60a5fa">Синий</button>
             <button class="btn sm" data-accent="#f472b6">Розовый</button>
@@ -202,7 +201,6 @@ export async function render(root) {
       memory: { min: +$('#s-min').value, max: +$('#s-max').value },
       resolution: { width: +$('#s-w').value, height: +$('#s-h').value, fullscreen: $('#s-fs').checked },
       demo: $('#s-demo').checked,
-      closeAfterLaunch: $('#s-close').checked,
       showSnapshots: $('#s-snaps').checked,
       gc: $('#s-gc').value,
       cfApiKey: $('#s-cf').value.trim(),

@@ -32,6 +32,7 @@ import { handleConnection, listFriends, addFriendLocal, deleteFriend, friendCode
 import { refreshMicrosoft, uploadSkinToMojang } from './auth.js';
 import { bundledJavas, extractJavaArchive, JAVA_DIR } from './java.js';
 import AdmZip from 'adm-zip';
+import { accountSkinPath, listRecentSkins, recentSkinPath, saveSkin, seedRecentSkins } from './skins.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const app = express();
@@ -48,7 +49,7 @@ function asyncRoute(fn) {
 
 // ---------- здоровье / инфо ----------
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, name: 'Alternate Launcher', version: '1.0.2', time: Date.now() });
+  res.json({ ok: true, name: 'Alternate Launcher', version: '1.1.0', time: Date.now() });
 });
 
 app.get('/api/launcher-info', asyncRoute(async (req, res) => {
@@ -305,9 +306,7 @@ app.post('/api/launch', asyncRoute(async (req, res) => {
 
   // fullscreen → options.txt
   const gd = b.instanceId ? instanceGameDir(b.instanceId) : gameDir();
-  if (state.settings.resolution?.fullscreen) {
-    await patchOptions(gd, { fullscreen: 'true' });
-  }
+  await patchOptions(gd, { fullscreen: state.settings.resolution?.fullscreen ? 'true' : 'false' });
 
   const label = b.label || (b.worldName ? `Мир: ${b.worldName}` : b.serverAddress ? `Сервер: ${b.serverAddress}` : b.versionId);
   let warn2 = null;
@@ -417,6 +416,28 @@ app.post('/api/accounts/microsoft', asyncRoute(async (req, res) => {
   res.json({ ok: true, account: sanitizeAccount(acc), activeId: state.accounts.activeId });
 }));
 
+app.post('/api/accounts/update', asyncRoute(async (req, res) => {
+  const acc = getAccount(req.body.id);
+  if (!acc) return res.status(404).json({ ok: false, error: 'Аккаунт не найден' });
+  const label = String(req.body.label || '').trim();
+  if (label.length > 32) return res.status(400).json({ ok: false, error: 'Название профиля — не более 32 символов' });
+  if (acc.type === 'offline') {
+    const name = String(req.body.name || '').trim();
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return res.status(400).json({ ok: false, error: 'Ник: 3–16 символов, латиница, цифры и _' });
+    const uuid = formatUuid(offlineUuid(name));
+    if (state.accounts.accounts.some(a => a.id !== acc.id && a.type === 'offline' && a.uuid === uuid)) return res.status(409).json({ ok: false, error: 'Такой оффлайн-аккаунт уже существует' });
+    if (uuid !== acc.uuid && acc.skin?.file && accountSkinPath(acc.uuid) && fs.existsSync(accountSkinPath(acc.uuid))) {
+      await fsp.copyFile(accountSkinPath(acc.uuid), accountSkinPath(uuid));
+      acc.skin = { ...acc.skin, file: uuid + '.png', updatedAt: Date.now() };
+    }
+    acc.name = name;
+    acc.uuid = uuid;
+  }
+  acc.label = label;
+  saveAccounts();
+  res.json({ ok: true, account: sanitizeAccount(acc) });
+}));
+
 app.post('/api/accounts/active', (req, res) => {
   const acc = setActiveAccount(req.body.id);
   res.json({ ok: !!acc, activeId: state.accounts.activeId });
@@ -436,38 +457,53 @@ app.post('/api/accounts/refresh', asyncRoute(async (req, res) => {
 }));
 
 // ---------- скины ----------
+async function applySkin(acc, buf, model, record = true) {
+  seedRecentSkins(state.accounts.accounts);
+  await saveSkin(acc, buf, model, { record });
+  saveAccounts();
+  let mojang = false, mojangError = null;
+  if (acc.type === 'microsoft') {
+    try { await uploadSkinToMojang(acc, buf, model); mojang = true; }
+    catch (e) { mojangError = e.message; }
+  }
+  return { ok: true, saved: true, mojang, mojangError };
+}
+
+app.get('/api/skins/recent', (req, res) => {
+  seedRecentSkins(state.accounts.accounts);
+  res.json({ ok: true, skins: listRecentSkins() });
+});
+app.get('/api/skins/recent/:id', (req, res) => {
+  const file = recentSkinPath(req.params.id);
+  if (!file || !fs.existsSync(file)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.type('png').sendFile(file);
+});
+app.post('/api/skins/apply', asyncRoute(async (req, res) => {
+  const acc = getAccount(req.body.accountId);
+  const selected = listRecentSkins().find(s => s.id === req.body.id);
+  if (!acc || !selected) return res.status(404).json({ ok: false, error: 'Аккаунт или скин не найден' });
+  const buf = await fsp.readFile(recentSkinPath(selected.id));
+  res.json(await applySkin(acc, buf, selected.model, false));
+}));
 app.post('/api/skins/upload', asyncRoute(async (req, res) => {
   const uuid = String(req.headers['x-uuid'] || '');
+  const acc = state.accounts.accounts.find(a => a.uuid === uuid);
+  if (!acc) return res.status(404).json({ ok: false, error: 'Аккаунт не найден' });
   const model = String(req.headers['x-model'] || 'auto');
-  const chunks = [];
-  for await (const c of req) chunks.push(c);
-  const buf = Buffer.concat(chunks);
-  if (buf.length < 100 || buf.length > 2 * 1024 * 1024) throw new Error('Файл должен быть PNG до 2 МБ');
-  if (buf[0] !== 0x89 || buf[1] !== 0x50) throw new Error('Это не PNG');
-
-  const file = path.join(DATA, 'skins', uuid + '.png');
-  await fsp.mkdir(path.dirname(file), { recursive: true });
-  await fsp.writeFile(file, buf);
-
-  const acc = state.accounts.accounts.find((a) => a.uuid === uuid);
-  if (acc) { acc.skin = { model, file: uuid + '.png' }; saveAccounts(); }
-
-  let mojang = false, mojangError = null;
-  if (acc?.type === 'microsoft') {
-    try {
-      await uploadSkinToMojang(acc, buf, model);
-      mojang = true;
-    } catch (e) { mojangError = e.message; }
+  const chunks = []; let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 2 * 1024 * 1024) return res.status(413).json({ ok: false, error: 'Файл больше 2 МБ' });
+    chunks.push(c);
   }
-  res.json({ ok: true, saved: true, mojang, mojangError });
+  res.json(await applySkin(acc, Buffer.concat(chunks), model));
 }));
-
 app.get('/api/skins/:uuid', (req, res) => {
-  const file = path.join(DATA, 'skins', req.params.uuid + '.png');
-  if (!fs.existsSync(file)) return res.status(404).end();
-  res.setHeader('Content-Type', 'image/png');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
-  fs.createReadStream(file).pipe(res);
+  const file = accountSkinPath(req.params.uuid);
+  if (!file || !fs.existsSync(file)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('png').sendFile(file);
 });
 
 // ---------- сборки ----------
@@ -728,13 +764,13 @@ function sendEmbedded(res, rel) {
   const f = EMBEDDED[rel];
   if (!f) return false;
   res.setHeader('Content-Type', f.t);
-  res.setHeader('Cache-Control', rel.endsWith('.html') ? 'no-cache' : 'public, max-age=300');
+  res.setHeader('Cache-Control', /\.(html|css|m?js)$/.test(rel) ? 'no-cache' : 'public, max-age=300');
   res.end(Buffer.from(f.d, 'base64'));
   return true;
 }
 
 if (!IS_COMPILED) {
-  app.use(express.static(PUBLIC_DIR, { index: 'index.html', maxAge: '5m' }));
+  app.use(express.static(PUBLIC_DIR, { index: 'index.html', maxAge: 0 }));
 }
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'Не найдено: ' + req.path });

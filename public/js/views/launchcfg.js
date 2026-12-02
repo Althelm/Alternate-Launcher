@@ -8,6 +8,48 @@ let activeTab = 'presets';
 
 export async function render(root) {
   await refreshSettings();
+  const st = S.settings;
+  const current = st.memory?.max || 4096;
+  const options = [...new Set([2048, 4096, 6144, 8192, current])].sort((a, b) => a - b);
+  root.innerHTML = `
+    <div class="view-head"><div><h1>Запуск игры</h1><p>Всё необходимое для комфортной игры — в нескольких простых настройках.</p></div></div>
+    <div class="launch-simple">
+      <section class="panel launch-intro"><div class="launch-intro-icon">${ic('play', 24)}</div><div><h3>Подготовка к игре</h3><p>При запуске лаунчер проверит файлы игры и попробует установить подходящую Java автоматически.</p></div></section>
+      <section class="panel launch-options">
+        <h3>Настройки игры</h3>
+        <div class="field"><label for="simple-memory">Память для игры</label>
+          <select class="input" id="simple-memory">${options.map(n => `<option value="${n}" ${n === current ? 'selected' : ''}>${(n / 1024).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ГБ${n === 4096 ? ' — рекомендуется для большинства сборок' : ''}</option>`).join('')}</select>
+          <p class="hint">Для обычной игры обычно хватает 2–4 ГБ. Для крупных сборок может понадобиться больше. Не выделяйте всю память компьютера.</p></div>
+        <label class="setting-toggle"><span><b>На весь экран</b><small>Игра откроется в полноэкранном режиме</small></span><input type="checkbox" id="simple-fullscreen" ${st.resolution?.fullscreen ? 'checked' : ''}></label>
+        <div class="row mt"><button class="btn primary" id="simple-save">Сохранить</button><span class="hint" id="simple-status" role="status"></span></div>
+      </section>
+      <details class="advanced-settings"><summary>Дополнительные настройки <span>Для опытных пользователей</span></summary><div id="advanced-body"></div></details>
+    </div>`;
+  root.querySelector('#simple-save').onclick = async (e) => {
+    const button = e.currentTarget; button.disabled = true;
+    try {
+      const max = Number(root.querySelector('#simple-memory').value);
+      const response = await api('/api/settings', { method: 'POST', body: {
+        memory: { ...st.memory, min: Math.min(st.memory?.min || 1024, max), max },
+        resolution: { ...st.resolution, fullscreen: root.querySelector('#simple-fullscreen').checked },
+      } });
+      S.settings = response.settings;
+      root.querySelector('#simple-status').textContent = 'Сохранено';
+      toast('Настройки сохранены');
+    } catch (err) { toast('Не удалось сохранить', err.message, 'err'); }
+    finally { button.disabled = false; }
+  };
+  const details = root.querySelector('.advanced-settings');
+  details.addEventListener('toggle', () => {
+    if (details.open && !details.dataset.loaded) {
+      details.dataset.loaded = '1';
+      renderAdvanced(root.querySelector('#advanced-body')).catch(err => toast('Ошибка', err.message, 'err'));
+    }
+  });
+}
+
+async function renderAdvanced(root) {
+  await refreshSettings();
   const presets = S.settings.launchPresets || [];
   const activeId = S.settings.activePresetId || '';
 

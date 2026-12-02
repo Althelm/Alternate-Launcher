@@ -30,12 +30,12 @@ export async function render(root) {
           ${S.instances.map((i) => `<option value="${esc(i.id)}" ${i.id === S.selectedInstance ? 'selected' : ''}>${esc(i.name)} · ${esc(i.version)}</option>`).join('')}
         </select>
         <div class="chip" style="cursor:default" title="Аккаунт">
-          <span class="avatar"></span> ${esc(acc ? acc.name : 'нет аккаунта')}
+          <span class="avatar"></span> ${esc(acc ? (acc.label || acc.name) : 'нет аккаунта')}
         </div>
       </div>
     </div>
 
-    ${!javaOk ? `<div class="banner">${ic('terminal')} <div><b>Java не найдена.</b> Лаунчер не сможет запустить игру. <a href="#/settings">Указать путь к Java →</a></div></div>` : ''}
+    ${!javaOk ? `<div class="banner info">${ic('info')} <div><b>Всё готово к настройке.</b> При запуске лаунчер попробует установить подходящую Java автоматически.</div></div>` : ''}
     ${!versions.length ? `<div class="banner info">${ic('package')} <div><b>Версии не установлены.</b> <a href="#/versions">Выбрать и установить версию →</a></div></div>` : ''}
     ${!acc ? `<div class="banner info">${ic('user')} <div><b>Нет аккаунта.</b> <a href="#/accounts">Добавить оффлайн или официальный аккаунт →</a></div></div>` : ''}
 
@@ -67,7 +67,7 @@ export async function render(root) {
         <div class="qtiles">
           <button class="qtile" data-go="#/workshop">${px('store', 34)}<span>Мастерская</span><span class="meta">Modrinth и CurseForge</span></button>
           <button class="qtile" data-go="#/instances">${px('chest', 34)}<span>Сборки</span><span class="meta">изолированные папки</span></button>
-          <button class="qtile" data-go="#/launchcfg">${ic('settings', 30)}<span>Запуск</span><span class="meta">JVM, пресеты, сид</span></button>
+          <button class="qtile" data-go="#/launchcfg">${ic('settings', 30)}<span>Запуск</span><span class="meta">Память и параметры игры</span></button>
           <button class="qtile" data-go="#/accounts">${ic('user', 30)}<span>Аккаунты</span><span class="meta">${S.accounts.length} шт. · скины</span></button>
         </div>
       </div>

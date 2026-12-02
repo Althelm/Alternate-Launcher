@@ -8,11 +8,7 @@ const FONTS_DIR = path.join(ROOT, 'public', 'fonts');
 const CSS_DIR = path.join(ROOT, 'public', 'css');
 fs.mkdirSync(FONTS_DIR, { recursive: true });
 
-const PLAN = [
-  ['manrope', [400, 500, 600, 700]],
-  ['unbounded', [600, 700]],
-  ['jetbrains-mono', [400, 500]],
-];
+const PLAN = [['onest', [400, 500, 600, 700, 800]]];
 
 let css = '/* Сгенерировано scripts/copy-fonts.js — локальные шрифты (офлайн-дружелюбные) */\n';
 
@@ -30,11 +26,12 @@ for (const [pkg, weights] of PLAN) {
       if (!/(latin|cyrillic)-\d+-normal\.woff2$/.test(file) || /-ext-/.test(file)) continue;
       const from = path.join(ROOT, 'node_modules', '@fontsource', pkg, 'files', file);
       if (fs.existsSync(from)) fs.copyFileSync(from, path.join(FONTS_DIR, file));
-      css += block.replace(`url(./files/${file})`, `url(/fonts/${file})`) + '\n';
+      css += block.replace(`url(./files/${file})`, `url(/fonts/${file})`).replace(/, url\(\.\/files\/[^)]+\.woff\) format\('woff'\)/g, '') + '\n';
     }
   }
 }
 
 fs.writeFileSync(path.join(CSS_DIR, 'fonts.css'), css);
+fs.copyFileSync(path.join(ROOT, 'node_modules', '@fontsource', 'onest', 'LICENSE'), path.join(FONTS_DIR, 'ONEST-LICENSE.txt'));
 const count = fs.readdirSync(FONTS_DIR).length;
 console.log(`шрифтов скопировано: ${count}, css: public/css/fonts.css`);

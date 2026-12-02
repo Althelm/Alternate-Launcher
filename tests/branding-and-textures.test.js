@@ -4,16 +4,11 @@ import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('pixel tiles fill their viewBox without transparent gaps', () => {
-  for (const [name, width, height] of [['blue-stone', 16, 16], ['blue-trim', 16, 4]]) {
+test('refined textures have a full base and are referenced by the interface', () => {
+  for (const name of ['blue-stone', 'blue-trim']) {
     const svg = read(`public/assets/textures/${name}.svg`);
-    assert.match(svg, new RegExp(`viewBox=['"]0 0 ${width} ${height}['"]`));
-    const pixels = [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="1" height="1" fill="#[\da-f]+"\/>/gi)];
-    assert.equal(pixels.length, width * height);
-    const coords = new Set(pixels.map(([, x, y]) => `${x},${y}`));
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) assert.ok(coords.has(`${x},${y}`), `${name} missing ${x},${y}`);
-    }
+    assert.match(svg, /viewBox="0 0 128 (?:128|8)"/);
+    assert.match(svg, /<rect width="128" height="(?:128|8)" fill=/);
   }
   const css = read('public/css/style.css');
   assert.match(css, /url\(["']?\/assets\/textures\/blue-stone\.svg/);

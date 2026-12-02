@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS = {
   showOldAlpha: false,
   cfApiKey: '',
   msClientId: DEFAULT_MS_CLIENT_ID,
-  accent: '#4ade80',
+  accent: '#00a9fe',
   launchPresets: [],
   activePresetId: '',
   launcherSubtitle: 'Alternate Launcher',
@@ -62,7 +62,10 @@ export function addAccount(acc) {
     ...acc,
   };
   const i = state.accounts.accounts.findIndex((a) => a.uuid === full.uuid && a.type === full.type);
-  if (i >= 0) state.accounts.accounts[i] = { ...state.accounts.accounts[i], ...full, id: state.accounts.accounts[i].id };
+  if (i >= 0) {
+    const existing = state.accounts.accounts[i];
+    state.accounts.accounts[i] = { ...existing, ...acc, id: existing.id, createdAt: existing.createdAt };
+  }
   else state.accounts.accounts.push(full);
   state.accounts.activeId = i >= 0 ? state.accounts.accounts[i].id : id;
   saveAccounts();
