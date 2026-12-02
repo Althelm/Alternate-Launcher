@@ -1,0 +1,51 @@
+name: Native Rust preview
+on:
+  push:
+    paths: ['native/**', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev xvfb
+      - run: cargo test --manifest-path native/Cargo.toml
+      - run: cargo build --release --manifest-path native/Cargo.toml
+      - name: Linux window smoke test
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export ALTERNATE_LAUNCHER_HOME="$RUNNER_TEMP/alternate-native-empty"
+          set +e
+          xvfb-run -a timeout 10s native/target/release/alternate-launcher-native
+          result=$?
+          set -e
+          test "$result" -eq 124
+      - name: Windows window smoke test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:ALTERNATE_LAUNCHER_HOME = Join-Path $env:RUNNER_TEMP 'alternate-native-empty'
+          $p = Start-Process -FilePath (Resolve-Path 'native/target/release/alternate-launcher-native.exe') -PassThru
+          Start-Sleep -Seconds 10
+          $p.Refresh()
+          if ($p.HasExited) { throw "Native window exited early with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-preview-${{ matrix.os }}
+          path: |
+            native/target/release/alternate-launcher-native
+            native/target/release/alternate-launcher-native.exe
+            native/Cargo.lock
+          if-no-files-found: error
