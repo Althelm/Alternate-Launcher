@@ -44,9 +44,16 @@ app.disable('x-powered-by');
 const desktopToken = process.env.AL_DESKTOP_TOKEN || '';
 delete process.env.AL_DESKTOP_TOKEN;
 function desktopAuthorized(req) {
-  if (!process.env.AL_DESKTOP) return true;
   const host = req.headers.host || '';
   const origin = req.headers.origin;
+  if (!process.env.AL_DESKTOP) {
+    // Скомпилированный browser-fallback доступен только через loopback и не
+    // принимает кросс-сайтовые запросы к локальным файлам или WebSocket.
+    if (!IS_COMPILED) return true;
+    const port = server.address()?.port;
+    const valid = host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+    return valid && (!origin || origin === `http://${host}`);
+  }
   const expected = `127.0.0.1:${server.address()?.port}`;
   if (host !== expected || (origin && origin !== `http://${expected}`)) return false;
   const cookie = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('al_session='));
@@ -923,7 +930,7 @@ export const serverReady = new Promise((resolve, reject) => {
     log('server error:', e?.message);
     reject(e);
   });
-  server.listen(PORT, process.env.AL_DESKTOP ? '127.0.0.1' : '0.0.0.0', () => {
+  server.listen(PORT, process.env.AL_DESKTOP || IS_COMPILED ? '127.0.0.1' : '0.0.0.0', () => {
     const port = server.address().port;
     const url = `http://${process.env.AL_DESKTOP ? '127.0.0.1' : 'localhost'}:${port}/`;
     log(`Alternate Launcher: ${url} (data: ${DATA}${IS_COMPILED ? ', bundled' : ', dev'})`);
