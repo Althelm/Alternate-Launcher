@@ -35,6 +35,17 @@ jobs:
             while IFS= read -r line; do echo "::error::$line"; done < <(tail -30 native-build.log)
             exit 1
           }
+      - name: Real vanilla installation and startup (best effort)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -o pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a cargo test --manifest-path native/Cargo.toml real_vanilla_install_and_start -- --ignored --nocapture 2>&1 | tee minecraft-smoke.log || {
+            while IFS= read -r line; do echo "::error::$line"; done < <(tail -30 minecraft-smoke.log)
+            exit 1
+          }
       - name: Linux window smoke test
         if: runner.os == 'Linux'
         shell: bash

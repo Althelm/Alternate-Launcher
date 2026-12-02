@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use sha1::{Digest, Sha1};
 
 use tokio::sync::mpsc::Sender;
 
@@ -58,7 +59,7 @@ pub async fn get_java_files(
 
     let java_bin = find_cached_java_bin(&runtime_root);
 
-    if java_bin.exists() {
+    if java_bin.exists() && runtime_root.join(".alternate-complete").is_file() {
         return Ok(JavaDownloadResult {
             java_path: java_bin.to_string_lossy().into_owned(),
             files: vec![],
@@ -78,15 +79,8 @@ pub async fn get_java_files(
         return Ok(result);
     }
 
-    get_from_adoptium(
-        options,
-        &component,
-        &runtime_root,
-        major_version,
-        client,
-        event_tx,
-    )
-    .await
+    let _ = (component, major_version);
+    Err(LaunchError::InvalidData("Mojang Java недоступна; укажите путь к установленной Java".into()))
 }
 
 // ── Platform helpers ──────────────────────────────────────────────────────────
@@ -229,6 +223,14 @@ fn adoptium_arch(intel_enabled_mac: bool) -> &'static str {
     }
 }
 
+fn valid_sha1(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+fn safe_java_path(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 500 && !value.contains(['\\', ':', '\0']) && !value.starts_with('/')
+        && value.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
 // ── Mojang download path ──────────────────────────────────────────────────────
 
 async fn try_mojang(
@@ -247,36 +249,35 @@ async fn try_mojang(
     let all: HashMap<String, HashMap<String, Vec<JavaVersionManifest>>> =
         serde_json::from_str(&all_text)?;
 
-    let manifest_url = all
-        .get(platform)
-        .and_then(|p| p.get(component))
-        .and_then(|versions| versions.first())
-        .and_then(|v| v.manifest.as_ref())
-        .map(|m| m.url.clone());
-
-    let manifest_url = match manifest_url {
-        Some(url) => url,
+    let manifest_ref = match all.get(platform).and_then(|p| p.get(component))
+        .and_then(|versions| versions.first()).and_then(|v| v.manifest.as_ref()) {
+        Some(reference) => reference,
         None => return Ok(None),
     };
-
-    let manifest_text = fetch_text(client, &manifest_url)
-        .await
-        .map_err(LaunchError::InvalidData)?;
-
+    if !manifest_ref.url.starts_with("https://") { return Err(LaunchError::InvalidData("Unsafe Java manifest URL".into())); }
+    let expected = manifest_ref.sha1.as_ref().filter(|s| valid_sha1(s))
+        .ok_or_else(|| LaunchError::InvalidData("Java manifest has no valid checksum".into()))?;
+    let size = manifest_ref.size.filter(|n| *n > 0 && *n <= 4 * 1024 * 1024)
+        .ok_or_else(|| LaunchError::InvalidData("Invalid Java manifest size".into()))?;
+    let manifest_text = fetch_text(client, &manifest_ref.url).await.map_err(LaunchError::InvalidData)?;
+    if manifest_text.len() as u64 != size || format!("{:x}", Sha1::digest(manifest_text.as_bytes())) != *expected {
+        return Err(LaunchError::InvalidData("Java manifest checksum mismatch".into()));
+    }
     let manifest: JavaManifestData = serde_json::from_str(&manifest_text)?;
-
+    if manifest.files.is_empty() || manifest.files.len() > 3000 { return Err(LaunchError::InvalidData("Invalid Java manifest entries".into())); }
+    let mut total_size = 0u64;
     let mut items: Vec<DownloadItem> = Vec::new();
     let mut file_records: Vec<JavaFileItem> = Vec::new();
 
     for (rel_path, entry) in &manifest.files {
-        if entry.file_type != "file" {
-            continue;
-        }
-        let raw = match entry.downloads.as_ref().and_then(|d| d.raw.as_ref()) {
-            Some(r) => r,
-            None => continue,
-        };
-
+        if !safe_java_path(rel_path) { return Err(LaunchError::InvalidData("Unsafe Java runtime path".into())); }
+        if entry.file_type == "directory" { continue; }
+        if entry.file_type != "file" { return Err(LaunchError::InvalidData("Java runtime links are not yet supported; use installed Java".into())); }
+        let raw = entry.downloads.as_ref().and_then(|d| d.raw.as_ref())
+            .ok_or_else(|| LaunchError::InvalidData("Missing Java file metadata".into()))?;
+        if !valid_sha1(&raw.sha1) || !raw.url.starts_with("https://") { return Err(LaunchError::InvalidData("Invalid Java file metadata".into())); }
+        total_size = total_size.checked_add(raw.size).ok_or_else(|| LaunchError::InvalidData("Java runtime too large".into()))?;
+        if total_size > 512 * 1024 * 1024 { return Err(LaunchError::InvalidData("Java runtime too large".into())); }
         let dest = runtime_root.join(rel_path);
         let folder = dest
             .parent()
@@ -347,6 +348,8 @@ async fn try_mojang(
         .next()
         .unwrap_or_else(|| java_bin_path(runtime_root));
 
+    if !java_bin.is_file() { return Err(LaunchError::InvalidData("Downloaded Java executable not found".into())); }
+    tokio::fs::write(runtime_root.join(".alternate-complete"), b"ok").await?;
     Ok(Some(JavaDownloadResult {
         java_path: java_bin.to_string_lossy().into_owned(),
         files: file_records,

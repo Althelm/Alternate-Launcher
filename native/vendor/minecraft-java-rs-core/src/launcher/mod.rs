@@ -97,11 +97,14 @@ impl Launcher {
 
         // ── Offline fast-path ─────────────────────────────────────────────────
         if !check_internet().await {
-            let cached = load_game_data(&options.save_dir())
+            let mut cached = load_game_data(&options.save_dir())
                 .await
                 .map_err(|_| LaunchError::NoInternetNoCache)?;
             if cached.minecraft_version != options.version {
                 return Err(LaunchError::NoInternetNoCache);
+            }
+            if let Some(java_path) = &options.java.path {
+                cached.minecraft_java.path = java_path.to_string_lossy().into_owned();
             }
             self.game_data = Some(cached);
             return Ok(());

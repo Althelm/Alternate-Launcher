@@ -146,6 +146,56 @@ mod tests {
         assert!(valid_version("1.21.1")); assert!(valid_version("26.1"));
         assert!(!valid_version("1.12.2")); assert!(!valid_version("../x")); assert!(!valid_version("fabric-loader-1.21"));
     }
+    #[test]
+    fn blocks_unknown_modded_worlds() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let root = std::env::temp_dir().join(format!("alt-native-mods-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(root.join("mods")).unwrap();
+        assert!(ensure_no_mods(&root).is_ok());
+        fs::write(root.join("mods/example.JAR"), b"test").unwrap();
+        assert!(ensure_no_mods(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "downloads and launches Minecraft from official servers; requires X11/OpenGL"]
+    fn real_vanilla_install_and_start() {
+        use std::{sync::{Arc, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
+        let root = std::env::temp_dir().join(format!("alternate-real-minecraft-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let game = root.join("world");
+        fs::create_dir_all(&game).unwrap();
+        let opts = options(Request { data_root: root.clone(), game_dir: game, version: "1.20.4".into(), username: "Player".into(), memory_mb: 2048, java_path: None }).unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let logs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let result: Result<(), String> = rt.block_on(async {
+            let (tx, mut rx) = tokio::sync::mpsc::channel(512);
+            let collector = logs.clone();
+            tokio::spawn(async move {
+                while let Some(event) = rx.recv().await {
+                    if let LaunchEvent::Data(line) | LaunchEvent::Error(line) = event {
+                        let mut logs = collector.lock().unwrap();
+                        if logs.len() == 80 { logs.remove(0); }
+                        logs.push(line);
+                    }
+                }
+            });
+            let mut launcher = Launcher::new(opts);
+            tokio::time::timeout(Duration::from_secs(600), launcher.download_game(tx.clone())).await
+                .map_err(|_| "Minecraft download timed out".to_owned())?
+                .map_err(|e| format!("Minecraft download failed: {e}"))?;
+            let mut child = launcher.launch(tx).await.map_err(|e| format!("Java spawn failed: {e}"))?;
+            tokio::time::sleep(Duration::from_secs(45)).await;
+            let exited = child.try_wait().map_err(|e| e.to_string())?;
+            if exited.is_none() { let _ = child.kill().await; let _ = child.wait().await; }
+            if let Some(status) = exited { return Err(format!("Minecraft exited early: {status}")); }
+            let found = logs.lock().unwrap().iter().any(|line| line.contains("Setting user:") || line.contains("Backend library:"));
+            if !found { return Err("Minecraft process was alive but no startup marker was observed".into()); }
+            Ok(())
+        });
+        if result.is_err() { eprintln!("Game output: {}", logs.lock().unwrap().join("\n")); }
+        let _ = fs::remove_dir_all(root);
+        result.unwrap();
+    }
     #[cfg(unix)]
     #[test] fn cached_game_spawns_java_with_legacy_world_and_uuid() {
         use std::{os::unix::fs::PermissionsExt, time::{SystemTime, UNIX_EPOCH}};

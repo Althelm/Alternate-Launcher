@@ -32,6 +32,8 @@ pub struct JavaVersionName {
 #[derive(Debug, Deserialize)]
 pub struct JavaManifestRef {
     pub url: String,
+    pub sha1: Option<String>,
+    pub size: Option<u64>,
 }
 
 // ── Mojang per-version manifest ───────────────────────────────────────────────
