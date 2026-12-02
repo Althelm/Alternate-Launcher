@@ -172,7 +172,7 @@ async function doSearch(body, source) {
       resEl.innerHTML = data.hits.map((h) => `
         <div class="card">
           <div class="row" style="gap:10px;align-items:flex-start">
-            ${h.icon_url ? `<img src="${esc(h.icon_url)}" alt="" style="width:44px;height:44px;border-radius:0;object-fit:cover;background:#141311">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
+            ${h.icon_url ? `<img src="${esc(h.icon_url)}" alt="" style="width:44px;height:44px;border-radius:0;object-fit:cover;background:#0c1924">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
             <div style="min-width:0">
               <h4>${esc(h.title)}</h4>
               <div class="sub">by ${esc((h.author || '').split(',').slice(0, 2).join(', '))}</div>
@@ -214,7 +214,7 @@ async function doSearch(body, source) {
       resEl.innerHTML = list.map((h) => `
         <div class="card">
           <div class="row" style="gap:10px;align-items:flex-start">
-            ${h.logo?.thumbnailUrl ? `<img src="${esc(h.logo.thumbnailUrl)}" alt="" style="width:44px;height:44px;border-radius:0;object-fit:cover;background:#141311">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
+            ${h.logo?.thumbnailUrl ? `<img src="${esc(h.logo.thumbnailUrl)}" alt="" style="width:44px;height:44px;border-radius:0;object-fit:cover;background:#0c1924">` : `<div class="ico" style="width:44px;height:44px">${ic(h.project_type === 'resourcepack' ? 'palette' : h.project_type === 'shader' ? 'bulb' : h.project_type === 'datapack' ? 'folder' : 'puzzle')}</div>`}
             <div style="min-width:0">
               <h4>${esc(h.name)}</h4>
               <div class="sub">by ${esc(h.author || '')}</div>
