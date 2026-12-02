@@ -309,7 +309,7 @@ function renderChat(root, f) {
 
   panel.innerHTML = `
     <div class="chat-head">
-      <div class="ico" style="width:36px;height:36px;border-radius:9px;background:var(--panel3);display:flex;align-items:center;justify-content:center">${online ? '<span class="dot on"></span>' : '<span class="dot off"></span>'}</div>
+      <div class="ico" style="width:36px;height:36px;border-radius:0;background:var(--panel3);border:2px solid #000;display:flex;align-items:center;justify-content:center">${online ? '<span class="dot on"></span>' : '<span class="dot off"></span>'}</div>
       <div class="grow">
         <div class="title"><b>${esc(f.name)}</b></div>
         <div class="meta small muted">${p2p ? 'прямое P2P-соединение' : online ? 'через хаб (P2P подключается…)' : 'не в сети'}</div>

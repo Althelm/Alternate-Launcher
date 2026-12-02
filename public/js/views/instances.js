@@ -31,7 +31,7 @@ export async function render(root) {
     grid.innerHTML = S.instances.map((i) => `
       <div class="card" data-id="${esc(i.id)}">
         <div class="row" style="gap:10px">
-          <div class="ico" style="width:46px;height:46px;border-radius:11px;background:var(--panel3);display:flex;align-items:center;justify-content:center;font-size:20px;overflow:hidden">
+          <div class="ico" style="width:46px;height:46px;border-radius:0;background:var(--panel3);border:2px solid #000;display:flex;align-items:center;justify-content:center;font-size:20px;overflow:hidden">
             ${i.icon ? `<img src="/api/instances/${esc(i.id)}/icon?t=${Date.now()}" onerror="this.remove()">` : ic('package')}
           </div>
           <div style="min-width:0;flex:1">
