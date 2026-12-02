@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import crypto from 'node:crypto';
+import { chromiumFetch } from './chromium-fetch.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import http from 'node:http';
 
 app.setName('Alternate Launcher');
 const singleInstance = app.requestSingleInstanceLock();
@@ -16,6 +18,8 @@ else {
   app.whenReady().then(async () => {
     // Keep storage compatible with the previous standalone build.
     globalThis.__BUNDLED__ = true;
+    // Chromium учитывает системные настройки сети и прокси Windows.
+    globalThis.__launcherFetch = chromiumFetch;
     process.env.AL_DESKTOP = '1';
     const token = crypto.randomBytes(32).toString('hex');
     process.env.AL_DESKTOP_TOKEN = token;
@@ -67,12 +71,34 @@ else {
         ws.onerror = () => { clearTimeout(timer); resolve(false); };
       })`);
       if (!websocket) throw new Error('WebSocket did not connect');
+      // Validate Chromium transport and manually controlled redirects in the packaged app.
+      const testServer = http.createServer((req, res) => {
+        if (req.url === '/redirect') res.writeHead(302, { location: '/file' }).end();
+        else res.end('network ok');
+      });
+      await new Promise(resolve => testServer.listen(0, '127.0.0.1', resolve));
+      try {
+        const base = `http://127.0.0.1:${testServer.address().port}`;
+        const redirect = await chromiumFetch(base + '/redirect');
+        if (redirect.status !== 302 || !redirect.headers.get('location')) throw new Error('Redirect handling failed');
+        const data = await chromiumFetch(base + '/file');
+        if (await data.text() !== 'network ok') throw new Error('Chromium transport failed');
+      } finally { testServer.close(); }
+      if (process.env.AL_DESKTOP_SMOKE_JAVA) {
+        const result = await window.webContents.executeJavaScript(`fetch('/api/java/install', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ major: 25, component: 'java-runtime-epsilon' })
+        }).then(r => r.json())`);
+        if (!result.ok || result.major !== 25 || result.source !== 'Mojang') throw new Error('Java smoke test failed: ' + JSON.stringify(result));
+      }
       await fs.writeFile(path.resolve(process.env.AL_DESKTOP_SMOKE_FILE), JSON.stringify(response));
       app.quit();
     }
-  }).catch((err) => {
+  }).catch(async (err) => {
     console.error(err);
-    dialog.showErrorBox('Не удалось запустить Alternate Launcher', String(err?.stack || err));
+    if (process.env.AL_DESKTOP_SMOKE_FILE) {
+      await fs.writeFile(process.env.AL_DESKTOP_SMOKE_FILE + '.error', String(err?.stack || err)).catch(() => {});
+    } else dialog.showErrorBox('Не удалось запустить Alternate Launcher', String(err?.stack || err));
     app.exit(1);
   });
   app.on('window-all-closed', () => app.quit());

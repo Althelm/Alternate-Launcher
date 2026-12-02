@@ -58,17 +58,21 @@ export async function ensureVersionInstalled(versionId) {
 }
 
 /** Подбор и автоматическая установка Java через сервер лаунчера. */
-export async function ensureJava(major) {
+export async function ensureJava(major, component = null) {
   major = Number(major);
   if (!major) throw new Error('Не удалось определить необходимую версию Java');
   const info = await api(`/api/java?required=${major}`);
   if (info.java && info.java.major >= major) return info.java.major;
   const progress = progressOverlay(`Установка Java ${major}`);
+  let closed = false;
+  const timer = setInterval(async () => {
+    try { const r = await api('/api/java/install/progress'); if (!closed && r.progress) progress.update(r.progress); } catch {}
+  }, 500);
   try {
     progress.update({ sub: 'Скачиваем и проверяем подходящую Java. Это может занять несколько минут…' });
     const response = await fetch('/api/java/install', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ major }), signal: progress.signal,
+      body: JSON.stringify({ major, component }), signal: progress.signal,
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.ok === false) throw new Error(result.error || `HTTP ${response.status}`);
@@ -78,7 +82,7 @@ export async function ensureJava(major) {
   } catch (e) {
     if (e.name === 'AbortError' || e.message === 'Отменено') throw new Error('Отменено');
     throw new Error(`Не удалось установить Java ${major}: ${e.message}. Проверьте интернет или укажите путь к подходящей Java в настройках.`);
-  } finally { progress.close(); }
+  } finally { closed = true; clearInterval(timer); progress.close(); }
 }
 
 /**
@@ -103,10 +107,10 @@ export async function launchGame(opts) {
 
   await ensureVersionFiles(versionId, opts);
 
-  // Автоустановка нужной Java под версию игры (Adoptium Temurin).
+  // Автоустановка Java, соответствующей версии игры.
   if (!opts.skipJava) {
     const need = await api(`/api/java/required?versionId=${encodeURIComponent(versionId)}`);
-    await ensureJava(need.major);
+    await ensureJava(need.major, need.component);
   }
 
   const res = await api('/api/launch', {

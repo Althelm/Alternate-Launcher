@@ -39,11 +39,11 @@ export function findBin(root) {
   return null;
 }
 
-function majorOf(bin) {
+export function majorOf(bin) {
   try {
     const r = spawnSync(bin, ['-version'], { encoding: 'utf8', timeout: 6000, windowsHide: true });
     const text = (r.stderr || '') + (r.stdout || '');
-    if (r.error || !/version/.test(text)) return 0;
+    if (r.error || r.status !== 0 || !/version/.test(text)) return 0;
     return parseJavaMajor(text);
   } catch { return 0; }
 }
@@ -69,6 +69,8 @@ export function bundledJavas(force = false) {
 }
 
 /** Точная сборка нужного major из DATA/java (или null). */
+export function refreshJavaCache() { scanCache.at = 0; scanCache.list = null; }
+
 export function javaForMajor(major) {
   return bundledJavas().find((j) => j.major === Number(major)) || null;
 }

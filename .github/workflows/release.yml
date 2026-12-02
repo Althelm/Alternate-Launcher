@@ -15,12 +15,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test
-      - name: Download and validate Java 25
-        shell: pwsh
-        run: |
-          $env:ALTERNATE_LAUNCHER_HOME = Join-Path $env:RUNNER_TEMP 'al-java-home'
-          node scripts/smoke-java.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build Windows desktop app
         run: npm run build:desktop
       - name: Smoke test portable app
@@ -28,11 +22,12 @@ jobs:
         run: |
           $env:ALTERNATE_LAUNCHER_HOME = Join-Path $env:RUNNER_TEMP 'al-smoke-home'
           $env:AL_DESKTOP_SMOKE_FILE = Join-Path $env:RUNNER_TEMP 'al-smoke.json'
+          $env:AL_DESKTOP_SMOKE_JAVA = '1'
           $p = Start-Process -FilePath (Resolve-Path 'dist/AlternateLauncher.exe') -PassThru
-          try { Wait-Process -Id $p.Id -Timeout 180 -ErrorAction Stop } catch { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'Desktop app smoke test timed out' }
-          if (!(Test-Path $env:AL_DESKTOP_SMOKE_FILE)) { throw 'Desktop app did not load its UI and API' }
+          try { Wait-Process -Id $p.Id -Timeout 600 -ErrorAction Stop } catch { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'Desktop app smoke test timed out' }
+          if (!(Test-Path $env:AL_DESKTOP_SMOKE_FILE)) { if (Test-Path ($env:AL_DESKTOP_SMOKE_FILE + '.error')) { Get-Content ($env:AL_DESKTOP_SMOKE_FILE + '.error') }; throw 'Desktop app smoke test failed' }
           $health = Get-Content $env:AL_DESKTOP_SMOKE_FILE | ConvertFrom-Json
-          if (!$health.ok -or $health.version -ne '1.2.0') { throw 'Unexpected app health response' }
+          if (!$health.ok -or $health.version -ne '1.2.1') { throw 'Unexpected app health response' }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-desktop

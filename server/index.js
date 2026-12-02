@@ -31,7 +31,7 @@ import { readServersDat, readLevelDat } from './nbt.js';
 import { handleConnection, listFriends, addFriendLocal, deleteFriend, friendCode, peersOnline } from './friends.js';
 import { refreshMicrosoft, uploadSkinToMojang } from './auth.js';
 import { bundledJavas, extractJavaArchive, JAVA_DIR } from './java.js';
-import { installTemurin } from './java-install.js';
+import { installJava } from './mojang-java.js';
 import AdmZip from 'adm-zip';
 import { accountSkinPath, listRecentSkins, recentSkinPath, saveSkin, seedRecentSkins } from './skins.js';
 
@@ -65,7 +65,7 @@ function asyncRoute(fn) {
 
 // ---------- здоровье / инфо ----------
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, name: 'Alternate Launcher', version: '1.2.0', time: Date.now() });
+  res.json({ ok: true, name: 'Alternate Launcher', version: '1.2.1', time: Date.now() });
 });
 
 app.get('/api/launcher-info', asyncRoute(async (req, res) => {
@@ -139,7 +139,7 @@ app.get('/api/java', (req, res) => {
 
 app.get('/api/java/required', asyncRoute(async (req, res) => {
   const v = mergeVersions(await resolveChain(String(req.query.versionId || '')));
-  ok(res, { major: requiredJava(v) });
+  ok(res, { major: requiredJava(v), component: v.javaVersion?.component || null });
 }));
 
 // Приём архива Java частями (Blob из браузера, без base64).
@@ -154,11 +154,17 @@ app.post('/api/java/upload', express.raw({ type: '*/*', limit: '80mb' }), (req, 
   ok(res, { size: fs.statSync(dest).size });
 });
 
+let javaInstallProgress = null;
+app.get('/api/java/install/progress', (req, res) => ok(res, { progress: javaInstallProgress }));
 app.post('/api/java/install', asyncRoute(async (req, res) => {
+  if (javaInstallProgress) return res.status(409).json({ ok: false, error: 'Установка Java уже выполняется' });
   const controller = new AbortController();
+  javaInstallProgress = { sub: 'Подготовка установки Java…' };
   res.on('close', () => { if (!res.writableEnded) controller.abort(); });
-  const result = await installTemurin(req.body?.major, { signal: controller.signal });
-  if (!controller.signal.aborted) ok(res, result);
+  try {
+    const result = await installJava(req.body?.major, { component: req.body?.component, signal: controller.signal, onProgress: p => { javaInstallProgress = p; } });
+    if (!controller.signal.aborted) ok(res, result);
+  } finally { javaInstallProgress = null; }
 }));
 
 app.post('/api/java/extract', asyncRoute(async (req, res) => {

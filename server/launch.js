@@ -12,7 +12,7 @@ import { state, pushHistory, getInstance } from './store.js';
 import { bundledJavas, javaForMajor } from './java.js';
 
 const LAUNCHER_NAME = 'alternate-launcher';
-const LAUNCHER_VERSION = '1.2.0';
+const LAUNCHER_VERSION = '1.2.1';
 
 const OS_KEY = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
 const OS_NAME = OS_KEY;
@@ -308,6 +308,14 @@ export function findJava(wantMajor = 0) {
   if (which.status === 0 && which.stdout) candidates.push(...which.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean));
   const home = os.homedir();
   const dirs = [path.join(home, '.jdks'), '/usr/lib/jvm'];
+  const runtimes = [path.join(process.env.APPDATA || home, '.minecraft', 'runtime'), path.join(home, '.minecraft', 'runtime')];
+  if (process.env.LOCALAPPDATA) runtimes.push(path.join(process.env.LOCALAPPDATA, 'Packages', 'Microsoft.4297127D64EC6_8wekyb3d8bbwe', 'LocalCache', 'Local', 'runtime'));
+  const components = ['java-runtime-epsilon', 'java-runtime-delta', 'java-runtime-gamma', 'java-runtime-beta', 'java-runtime-alpha', 'jre-legacy'];
+  const runtimeOS = process.platform === 'win32' ? ['windows-x64', 'windows-arm64', 'windows-x86'] : process.platform === 'darwin' ? ['mac-os', 'mac-os-arm64'] : ['linux', 'linux-i386'];
+  for (const root of runtimes) for (const component of components) for (const system of runtimeOS) {
+    const base = path.join(root, component, system, component);
+    candidates.push(path.join(base, 'bin', bin), path.join(base, 'jre.bundle', 'Contents', 'Home', 'bin', bin));
+  }
   if (process.platform === 'win32') {
     for (const base of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean)) {
       for (const vendor of ['Java', 'Eclipse Adoptium', 'Microsoft', 'Zulu', 'Amazon Corretto']) dirs.push(path.join(base, vendor));

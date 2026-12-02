@@ -32,7 +32,7 @@ export async function render(root) {
           </div>
           <div class="hint">${java ? `Найдена: <b class="mono">${esc(java.path)}</b> · major ${java.major}` : '<b class="danger-txt">Java не найдена в системе</b> — игра не запустится.'}</div>
         </div>
-        <div class="hint">Нужная версия <b>скачивается автоматически</b> при запуске игры (Eclipse Adoptium Temurin). Необходимая версия определяется по данным Minecraft; новые версии могут требовать Java 25.</div>
+        <div class="hint">Нужная версия <b>скачивается автоматически</b> при запуске игры (Mojang, резервный источник — Eclipse Temurin). Необходимая версия определяется по данным Minecraft; новые версии могут требовать Java 25.</div>
         <div class="field mt">
           <label>Скачать встроенной Java</label>
           <div class="row">
@@ -172,7 +172,7 @@ export async function render(root) {
   $('#s-javadetect').onclick = async () => {
     const j = await api('/api/java');
     if (j.java) { $('#s-java').value = j.java.path; toast('Java найдена', `${j.java.path} (major ${j.java.major})`); }
-    else toast('Java не найдена', 'Установите JDK/JRE 17 или 21 — или скачайте кнопками выше', 'warn');
+    else toast('Java не найдена', 'Установите подходящую JDK/JRE — или скачайте кнопками выше', 'warn');
   };
 
   async function refreshJavaList() {

@@ -64,3 +64,53 @@ test('desktop server requires a session and rejects foreign origins', async () =
     assert.equal((await fetch(url + 'api/health', { headers: { cookie: 'al_session=secret-token', origin: 'https://evil.test' } })).status, 403);
   } finally { proc.kill(); await once(proc, 'exit').catch(() => {}); }
 });
+
+test('Mojang runtime verifies files, reports progress and installs atomically', async () => {
+  const { installMojangJava } = await import('../server/mojang-java.js');
+  const tmp = path.join(home, 'mojang-tmp'); const javaDir = path.join(home, 'mojang-java');
+  const binName = process.platform === 'win32' ? 'java.exe' : 'java';
+  const bytes = Buffer.from('fake binary');
+  const fileHash = crypto.createHash('sha1').update(bytes).digest('hex');
+  const manifest = Buffer.from(JSON.stringify({ files: {
+    bin: { type: 'directory' },
+    [`bin/${binName}`]: { type: 'file', executable: true, downloads: { raw: { url: 'https://piston-data.mojang.com/file', size: bytes.length, sha1: fileHash } } },
+  } }));
+  const manifestHash = crypto.createHash('sha1').update(manifest).digest('hex');
+  const index = { 'windows-x64': { 'java-runtime-epsilon': [{ manifest: { url: 'https://piston-meta.mojang.com/manifest', sha1: manifestHash, size: manifest.length } }] } };
+  const mock = async url => url.endsWith('/all.json') ? Response.json(index) : url.endsWith('/manifest') ? new Response(manifest) : new Response(bytes);
+  const progress = [];
+  const options = { platform: 'win32', arch: 'x64', fetchImpl: mock, tmpDir: tmp, javaDir, validate: () => 25, onProgress: p => progress.push(p) };
+  const result = await installMojangJava(25, options);
+  assert.equal(result.major, 25);
+  assert.equal(await fs.readFile(result.path, 'utf8'), 'fake binary');
+  assert.ok(progress.some(p => p.doneCount === 1 && p.doneBytes === bytes.length));
+  assert.deepEqual(await fs.readdir(tmp), []);
+  await assert.rejects(installMojangJava(25, { ...options, fetchImpl: async url => url.endsWith('/file') ? new Response(Buffer.from('tampered!!!')) : mock(url) }), /Контрольная сумма|размер/);
+  assert.deepEqual(await fs.readdir(tmp), []);
+});
+
+test('installer falls back when Mojang is unreachable and never accepts invalid archive', async () => {
+  const { installJava } = await import('../server/mojang-java.js');
+  const data = Buffer.from('temurin');
+  const hash = crypto.createHash('sha256').update(data).digest('hex');
+  const sources = [];
+  const fetchImpl = async url => {
+    sources.push(url);
+    if (url.includes('mojang.com')) throw new TypeError('fetch failed');
+    if (url.includes('api.adoptium.net')) return Response.json([{ binary: { package: { link: 'https://github.com/test/archive', checksum: hash, size: data.length } } }]);
+    return new Response(data);
+  };
+  const result = await installJava(25, { fetchImpl, uploadsDir: home, extract: async file => ({ major: 25, content: await fs.readFile(file, 'utf8') }) });
+  assert.equal(result.source, 'Temurin');
+  assert.equal(result.content, 'temurin');
+  assert.ok(sources.some(s => s.includes('mojang.com')));
+  assert.ok(sources.some(s => s.includes('api.adoptium.net')));
+});
+
+test('Mojang manifest path traversal is rejected before writing', async () => {
+  const { installMojangJava } = await import('../server/mojang-java.js');
+  const payload = Buffer.from(JSON.stringify({ files: { '../escape': { type: 'directory' } } }));
+  const manifest = { url: 'https://piston-meta.mojang.com/manifest', sha1: crypto.createHash('sha1').update(payload).digest('hex'), size: payload.length };
+  const fetchImpl = async url => url.endsWith('/all.json') ? Response.json({ 'windows-x64': { 'java-runtime-epsilon': [{ manifest }] } }) : new Response(payload);
+  await assert.rejects(installMojangJava(25, { fetchImpl, platform: 'win32', arch: 'x64', tmpDir: home }), /путь/);
+});
