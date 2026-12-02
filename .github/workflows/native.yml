@@ -35,9 +35,8 @@ jobs:
             while IFS= read -r line; do echo "::error::$line"; done < <(tail -30 native-build.log)
             exit 1
           }
-      - name: Real vanilla installation and startup (best effort)
+      - name: Real vanilla installation and startup
         if: runner.os == 'Linux'
-        continue-on-error: true
         timeout-minutes: 12
         shell: bash
         run: |
