@@ -19,8 +19,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev xvfb
-      - run: cargo test --manifest-path native/Cargo.toml
-      - run: cargo build --release --manifest-path native/Cargo.toml
+      - name: Test native application
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --manifest-path native/Cargo.toml 2>&1 | tee native-test.log || {
+            while IFS= read -r line; do echo "::error::$line"; done < <(tail -30 native-test.log)
+            exit 1
+          }
+      - name: Build native application
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo build --release --manifest-path native/Cargo.toml 2>&1 | tee native-build.log || {
+            while IFS= read -r line; do echo "::error::$line"; done < <(tail -30 native-build.log)
+            exit 1
+          }
       - name: Linux window smoke test
         if: runner.os == 'Linux'
         shell: bash
