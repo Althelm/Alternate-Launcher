@@ -226,9 +226,40 @@ fn adoptium_arch(intel_enabled_mac: bool) -> &'static str {
 fn valid_sha1(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
-fn safe_java_path(value: &str) -> bool {
+pub fn safe_java_path(value: &str) -> bool {
     !value.is_empty() && value.len() <= 500 && !value.contains(['\\', ':', '\0']) && !value.starts_with('/')
         && value.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+/// Check link targets lexically against the runtime root, independent of the host OS.
+pub fn safe_java_link(path: &str, target: &str) -> bool {
+    if !safe_java_path(path) || target.is_empty() || target.starts_with('/') || target.contains(['\\', ':', '\0']) { return false; }
+    let mut depth = path.split('/').count().saturating_sub(1);
+    for part in target.split('/') {
+        match part {
+            "" => return false,
+            "." => {},
+            ".." if depth > 0 => depth -= 1,
+            ".." => return false,
+            _ => depth += 1,
+        }
+    }
+    true
+}
+
+/// Never write through a pre-existing symlink in an unfinished install.
+fn reject_existing_symlinks(root: &Path, rel: &str) -> Result<(), LaunchError> {
+    let mut current = root.to_path_buf();
+    for part in rel.split('/') {
+        current.push(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(LaunchError::InvalidData("Unexpected symlink in Java runtime".into())),
+            Ok(_) => {},
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(e) => return Err(LaunchError::Io(e)),
+        }
+    }
+    Ok(())
 }
 
 // ── Mojang download path ──────────────────────────────────────────────────────
@@ -266,13 +297,29 @@ async fn try_mojang(
     let manifest: JavaManifestData = serde_json::from_str(&manifest_text)?;
     if manifest.files.is_empty() || manifest.files.len() > 3000 { return Err(LaunchError::InvalidData("Invalid Java manifest entries".into())); }
     let mut total_size = 0u64;
+    let mut links: Vec<(String, String)> = Vec::new();
     let mut items: Vec<DownloadItem> = Vec::new();
     let mut file_records: Vec<JavaFileItem> = Vec::new();
 
     for (rel_path, entry) in &manifest.files {
         if !safe_java_path(rel_path) { return Err(LaunchError::InvalidData("Unsafe Java runtime path".into())); }
+        if entry.file_type == "link" {
+            let target = entry.target.as_ref().filter(|target| safe_java_link(rel_path, target))
+                .ok_or_else(|| LaunchError::InvalidData("Unsafe Java runtime link".into()))?;
+            if let Some((parent, _)) = rel_path.rsplit_once('/') { reject_existing_symlinks(runtime_root, parent)?; }
+            let output = runtime_root.join(rel_path);
+            match std::fs::symlink_metadata(&output) {
+                Ok(meta) if meta.file_type().is_symlink() && std::fs::read_link(&output).ok().as_deref() == Some(Path::new(target)) => {},
+                Ok(_) => return Err(LaunchError::InvalidData("Unexpected existing Java runtime link".into())),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                Err(e) => return Err(LaunchError::Io(e)),
+            }
+            links.push((rel_path.clone(), target.clone()));
+            continue;
+        }
+        reject_existing_symlinks(runtime_root, rel_path)?;
         if entry.file_type == "directory" { continue; }
-        if entry.file_type != "file" { return Err(LaunchError::InvalidData("Java runtime links are not yet supported; use installed Java".into())); }
+        if entry.file_type != "file" { return Err(LaunchError::InvalidData("Unsupported Java runtime entry".into())); }
         let raw = entry.downloads.as_ref().and_then(|d| d.raw.as_ref())
             .ok_or_else(|| LaunchError::InvalidData("Missing Java file metadata".into()))?;
         if !valid_sha1(&raw.sha1) || !raw.url.starts_with("https://") { return Err(LaunchError::InvalidData("Invalid Java file metadata".into())); }
@@ -313,6 +360,21 @@ async fn try_mojang(
     downloader
         .download_multiple(items, event_tx.clone())
         .await?;
+
+    // Links are created last, after file downloads, and cannot escape the runtime root.
+    for (rel_path, target) in links {
+        let output = runtime_root.join(&rel_path);
+        let parent = output.parent().ok_or_else(|| LaunchError::InvalidData("Invalid Java link parent".into()))?;
+        std::fs::create_dir_all(parent)?;
+        let root_real = std::fs::canonicalize(runtime_root)?;
+        let target_real = std::fs::canonicalize(parent.join(&target))?;
+        if !target_real.starts_with(&root_real) { return Err(LaunchError::InvalidData("Java link leaves runtime root".into())); }
+        if std::fs::symlink_metadata(&output).is_ok() { continue; }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &output)?;
+        #[cfg(not(unix))]
+        return Err(LaunchError::InvalidData(format!("Java runtime link {rel_path} is unsupported on this platform")));
+    }
 
     #[cfg(unix)]
     for (rel_path, entry) in &manifest.files {

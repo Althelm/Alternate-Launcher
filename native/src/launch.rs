@@ -141,6 +141,16 @@ mod tests {
     #[test] fn offline_uuid_matches_mojang_and_legacy() {
         assert_eq!(offline_uuid("Steve"), "5627dd98-e6be-3c21-b8a8-e92344183641");
     }
+    #[test] fn java_paths_and_links_cannot_escape_runtime() {
+        use minecraft_java_rs_core::game::java::{safe_java_link, safe_java_path};
+        assert!(safe_java_path("lib/server/libjvm.so"));
+        assert!(!safe_java_path("../saves/level.dat"));
+        assert!(!safe_java_path("lib/../../outside"));
+        assert!(!safe_java_path("C:\\Windows\\x"));
+        assert!(safe_java_link("lib/foo", "../bin/java"));
+        assert!(!safe_java_link("lib/foo", "../../outside"));
+        assert!(!safe_java_link("lib/foo", "/etc/passwd"));
+    }
     #[test] fn validates_inputs() {
         assert!(valid_name("Player_123")); assert!(!valid_name("../oops")); assert!(!valid_name("Я"));
         assert!(valid_version("1.21.1")); assert!(valid_version("26.1"));

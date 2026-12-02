@@ -51,6 +51,7 @@ pub struct JavaManifestFile {
     pub file_type: String, // "file", "directory", "link"
     pub downloads: Option<JavaFileDownloads>,
     pub executable: Option<bool>,
+    pub target: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
