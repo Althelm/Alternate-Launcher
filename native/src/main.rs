@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod data;
 mod launch;
+mod preferences;
+mod versions;
 mod widgets;
 
 use data::{data_dir, Library};
@@ -27,6 +29,10 @@ struct App {
     memory_mb: u32,
     java_path: String,
     status: String,
+    settings_status: String,
+    catalogue: Option<versions::Catalogue>,
+    catalogue_status: String,
+    catalogue_rx: Option<std::sync::mpsc::Receiver<Result<versions::Catalogue, String>>>,
     launch_rx: Option<std::sync::mpsc::Receiver<launch::Update>>,
     hero: TextureHandle,
     logo: TextureHandle,
@@ -94,14 +100,41 @@ impl App {
         style.spacing.interact_size.y = 32.;
         cc.egui_ctx.set_style(style);
         let library = Library::load(&root);
-        let username = library.accounts.iter().find(|a| a.id == library.active_id && a.kind == "offline")
-            .map(|a| a.name.clone()).unwrap_or_else(|| "Player".into());
-        Self { root, library, page: Page::Home, username, version: "1.21.1".into(), selected_instance: None,
-            memory_mb: 4096, java_path: String::new(), status: String::new(), launch_rx: None,
+        let active = library.accounts.iter().find(|a| a.id == library.active_id && a.kind == "offline").map(|a| a.name.as_str());
+        let (prefs, settings_status) = match preferences::load(&root, active) {
+            Ok(prefs) => (prefs, String::new()),
+            Err(error) => (preferences::Preferences::default(), format!("Не удалось прочитать настройки: {error}")),
+        };
+        Self { root, library, page: Page::Home, username: prefs.username, version: prefs.version, selected_instance: None,
+            memory_mb: prefs.memory_mb, java_path: prefs.java_path, status: String::new(), settings_status,
+            catalogue: None, catalogue_status: String::new(), catalogue_rx: None, launch_rx: None,
             hero: texture(&cc.egui_ctx, "hero", include_bytes!("../assets/hero.jpg")),
             logo: texture(&cc.egui_ctx, "logo", include_bytes!("../assets/logo.png")) }
     }
 
+    fn refresh_catalogue(&mut self) {
+        match versions::refresh() {
+            Ok(rx) => { self.catalogue_status = "Загружаем список Mojang…".into(); self.catalogue_rx = Some(rx); }
+            Err(error) => self.catalogue_status = error,
+        }
+    }
+    fn poll_catalogue(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.catalogue_rx {
+            match rx.try_recv() {
+                Ok(Ok(catalogue)) => { self.catalogue_status = format!("Доступно релизов: {}", catalogue.releases.len()); self.catalogue = Some(catalogue); self.catalogue_rx = None; }
+                Ok(Err(error)) => { self.catalogue_status = error; self.catalogue_rx = None; }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => { self.catalogue_status = "Поток загрузки списка завершился с ошибкой".into(); self.catalogue_rx = None; }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(150)),
+            }
+        }
+    }
+    fn save_preferences(&mut self) {
+        let prefs = preferences::Preferences { version: self.version.trim().into(), username: self.username.trim().into(), memory_mb: self.memory_mb, java_path: self.java_path.trim().into() };
+        self.settings_status = match preferences::save(&self.root, &prefs) {
+            Ok(()) => "Настройки нативной версии сохранены".into(),
+            Err(error) => format!("Настройки не сохранены: {error}"),
+        };
+    }
     fn begin_launch(&mut self) {
         match launch_request(&self.root, &self.library, self.selected_instance.as_deref(), &self.version, &self.username, self.memory_mb, &self.java_path).and_then(launch::start) {
             Ok(rx) => { self.status = "Подготовка и проверка файлов…".into(); self.launch_rx = Some(rx); }
@@ -273,12 +306,26 @@ impl App {
                 egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER)).rounding(4.).inner_margin(20.).show(ui, |ui| {
                     ui.set_min_width((width - 40.).max(0.));
                     ui.label(strong("Версия игры", 16.));
-                    ui.label(RichText::new("Укажите номер релиза от 1.13, например 1.21.1. Список доступных версий ещё не перенесён.").font(regular(12.)).color(MUTED));
+                    ui.label(RichText::new("Релизы от 1.13. Список Mojang можно обновить или ввести номер вручную.").font(regular(12.)).color(MUTED));
                     ui.add_space(8.);
                     ui.add_enabled_ui(self.launch_rx.is_none(), |ui| { ui.add_sized([230., 36.], egui::TextEdit::singleline(&mut self.version).hint_text("1.21.1")); });
                     ui.add_space(8.);
-                    if ui.button("Выбрать и вернуться на главную →").clicked() { self.selected_instance = None; self.page = Page::Home; }
+                    if ui.add_enabled(self.launch_rx.is_none(), egui::Button::new("Выбрать и вернуться на главную →")).clicked() { self.selected_instance = None; self.page = Page::Home; }
                 });
+                ui.add_space(16.);
+                if ui.add_enabled(self.catalogue_rx.is_none(), egui::Button::new("Обновить список версий Mojang")).clicked() { self.refresh_catalogue(); }
+                if !self.catalogue_status.is_empty() { ui.label(RichText::new(&self.catalogue_status).font(regular(12.)).color(MUTED)); }
+                if let Some(catalogue) = &self.catalogue {
+                    ui.add_space(8.);
+                    egui::ScrollArea::vertical().id_source("release-list").max_height(360.).show(ui, |ui| {
+                        for version in &catalogue.releases {
+                            let name = if version == &catalogue.latest { format!("{version}  ·  последний релиз") } else { version.clone() };
+                            if ui.add_enabled(self.launch_rx.is_none(), egui::SelectableLabel::new(self.version == *version, name)).clicked() {
+                                self.version = version.clone(); self.selected_instance = None;
+                            }
+                        }
+                    });
+                }
             }
             Page::Instances => {
                 Self::heading(ui, "ВАША ИГРА", "Сборки", "Существующие профили · только просмотр");
@@ -334,7 +381,10 @@ impl App {
                         ui.add_sized([ui.available_width().min(480.), 36.], egui::TextEdit::singleline(&mut self.java_path).hint_text("Автоматически"));
                     });
                     ui.add_space(12.);
-                    ui.label(RichText::new("Эти параметры пока не сохраняются после закрытия лаунчера.").font(regular(12.)).color(MUTED));
+                    ui.label(RichText::new("При первом запуске берутся RAM и Java из старых настроек. Сохранение создаёт отдельный файл для Rust-версии; старые настройки не изменяются.").font(regular(12.)).color(MUTED));
+                    ui.label(RichText::new("Также сохраняются текущие офлайн-ник и номер vanilla-версии.").font(regular(12.)).color(MUTED));
+                    if ui.add_enabled(self.launch_rx.is_none(), egui::Button::new("Сохранить настройки")).clicked() { self.save_preferences(); }
+                    if !self.settings_status.is_empty() { ui.label(RichText::new(&self.settings_status).font(regular(12.)).color(TEXT)); }
                 });
             }
         }
@@ -350,6 +400,7 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_launch(ctx);
+        self.poll_catalogue(ctx);
         self.sidebar(ctx);
         self.topbar(ctx);
         egui::CentralPanel::default().frame(egui::Frame::none().fill(BG)).show(ctx, |ui| {
