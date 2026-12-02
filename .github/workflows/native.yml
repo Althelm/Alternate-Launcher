@@ -7,6 +7,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CARGO_TERM_COLOR: never
 jobs:
   native:
     strategy:
@@ -24,7 +26,7 @@ jobs:
         run: |
           set -o pipefail
           cargo test --manifest-path native/Cargo.toml 2>&1 | tee native-test.log || {
-            python -c 'from pathlib import Path; s="\n".join(Path("native-test.log").read_text(errors="replace").splitlines()[-40:]); print("::error::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
+            python -c 'from pathlib import Path; lines=Path("native-test.log").read_text(errors="replace").splitlines(); hits=[i for i,line in enumerate(lines) if line.startswith("error") or line.startswith("failures:")]; chunks=["\n".join(lines[i:i+12]) for i in hits[:8]]; s="\n---\n".join(chunks) if chunks else "\n".join(lines[-40:]); print("::error::" + s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))'
             exit 1
           }
       - name: Build native application

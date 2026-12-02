@@ -74,13 +74,13 @@ impl App {
         style.visuals.window_fill = SURFACE;
         style.visuals.override_text_color = Some(TEXT);
         style.visuals.selection.bg_fill = Color32::from_rgb(114, 52, 32);
-        style.visuals.selection.stroke = Stroke::new(1.5, ORANGE);
+        style.visuals.selection.stroke = Stroke::new(1.5_f32, ORANGE);
         style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(25, 27, 28);
-        style.visuals.widgets.inactive.bg_stroke = Stroke::new(1., BORDER);
+        style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(48, 50, 51);
-        style.visuals.widgets.hovered.bg_stroke = Stroke::new(1., Color32::from_rgb(135, 139, 136));
+        style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(135, 139, 136));
         style.visuals.widgets.active.bg_fill = Color32::from_rgb(53, 46, 43);
-        style.visuals.widgets.active.bg_stroke = Stroke::new(1.5, ORANGE);
+        style.visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, ORANGE);
         style.spacing.item_spacing = vec2(8., 8.);
         style.spacing.button_padding = vec2(10., 6.);
         style.spacing.interact_size.y = 32.;
@@ -127,7 +127,7 @@ impl App {
         ui.add_space(10.);
     }
     fn row(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-        egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1., BORDER)).rounding(4.).inner_margin(14.).show(ui, |ui| {
+        egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER)).rounding(4.).inner_margin(14.).show(ui, |ui| {
             ui.set_min_width((ui.available_width() - 28.).max(0.));
             ui.label(strong(title, 14.));
             ui.label(RichText::new(subtitle).font(regular(12.)).color(MUTED));
@@ -136,7 +136,7 @@ impl App {
     }
     fn sidebar(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("navigation").resizable(false).exact_width(177.).frame(
-            egui::Frame::none().fill(SIDE).stroke(Stroke::new(1., Color32::from_rgb(45, 47, 48))).inner_margin(10.)
+            egui::Frame::none().fill(SIDE).stroke(Stroke::new(1.0_f32, Color32::from_rgb(45, 47, 48))).inner_margin(10.)
         ).show(ctx, |ui| {
             ui.add_space(2.);
             ui.add(egui::Image::new((self.logo.id(), vec2(138., 32.))));
@@ -171,11 +171,11 @@ impl App {
         });
     }
     fn topbar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("topbar").exact_height(42.).frame(egui::Frame::none().fill(SIDE).stroke(Stroke::new(1., Color32::from_rgb(45,47,48))).inner_margin(egui::Margin::symmetric(20., 5.))).show(ctx, |ui| {
+        egui::TopBottomPanel::top("topbar").exact_height(42.).frame(egui::Frame::none().fill(SIDE).stroke(Stroke::new(1.0_f32, Color32::from_rgb(45,47,48))).inner_margin(egui::Margin::symmetric(20., 5.))).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label(strong(self.page.title(), 12.));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new(text(&self.username, 12.)).fill(SURFACE).stroke(Stroke::new(1., BORDER))).clicked() { self.page = Page::Accounts; }
+                    if ui.add(egui::Button::new(text(&self.username, 12.)).fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER))).clicked() { self.page = Page::Accounts; }
                     ui.label(RichText::new("ОФЛАЙН").font(bold(9.)).color(MUTED));
                 });
             });
@@ -200,7 +200,7 @@ impl App {
         if ui.add_enabled(self.launch_rx.is_none(), button.min_size(vec2(155., 38.))).clicked() { self.begin_launch(); }
     }
     fn launch_strip(&mut self, ui: &mut egui::Ui, width: f32) {
-        egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1., BORDER)).rounding(4.).inner_margin(20.).show(ui, |ui| {
+        egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER)).rounding(4.).inner_margin(20.).show(ui, |ui| {
             ui.set_min_width((width - 40.).max(0.));
             ui.add_enabled_ui(self.launch_rx.is_none(), |ui| {
                 if width >= 730. {
@@ -261,7 +261,7 @@ impl App {
             Page::Home => self.home(ui, width),
             Page::Versions => {
                 Self::heading(ui, "ВАША ИГРА", "Версии", "Выберите релизную vanilla-версию Minecraft");
-                egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1., BORDER)).rounding(4.).inner_margin(20.).show(ui, |ui| {
+                egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER)).rounding(4.).inner_margin(20.).show(ui, |ui| {
                     ui.set_min_width((width - 40.).max(0.));
                     ui.label(strong("Версия игры", 16.));
                     ui.label(RichText::new("Укажите номер релиза от 1.13, например 1.21.1. Список доступных версий ещё не перенесён.").font(regular(12.)).color(MUTED));
@@ -286,7 +286,7 @@ impl App {
             }
             Page::Accounts => {
                 Self::heading(ui, "ЛАУНЧЕР", "Аккаунты", "Выберите сохранённый офлайн-ник или введите новый");
-                egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1., BORDER)).rounding(4.).inner_margin(18.).show(ui, |ui| {
+                egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER)).rounding(4.).inner_margin(18.).show(ui, |ui| {
                     ui.set_min_width((width-36.).max(0.));
                     ui.label(strong("Офлайн-ник", 14.));
                     ui.add_enabled_ui(self.launch_rx.is_none(), |ui| { ui.add_sized([230., 36.], egui::TextEdit::singleline(&mut self.username).hint_text("Player")); });
@@ -298,7 +298,7 @@ impl App {
                 if self.library.accounts.is_empty() { Self::row(ui, "Нет сохранённых аккаунтов", "Можно ввести офлайн-ник выше"); }
                 for account in &self.library.accounts {
                     let active = if !account.id.is_empty() && account.id == self.library.active_id { " · активный в прежнем лаунчере" } else { "" };
-                    egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1., BORDER)).rounding(4.).inner_margin(14.).show(ui, |ui| {
+                    egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER)).rounding(4.).inner_margin(14.).show(ui, |ui| {
                         ui.set_min_width((ui.available_width()-28.).max(0.));
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| { ui.label(strong(&account.name, 14.)); ui.label(RichText::new(format!("{}{}", account.kind, active)).font(regular(12.)).color(MUTED)); });
@@ -313,7 +313,7 @@ impl App {
             }
             Page::Launch => {
                 Self::heading(ui, "ЛАУНЧЕР", "Параметры запуска", "Настройки для текущего запуска");
-                egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1., BORDER)).rounding(4.).inner_margin(20.).show(ui, |ui| {
+                egui::Frame::none().fill(SURFACE).stroke(Stroke::new(1.0_f32, BORDER)).rounding(4.).inner_margin(20.).show(ui, |ui| {
                     ui.set_min_width((width - 40.).max(0.));
                     ui.add_enabled_ui(self.launch_rx.is_none(), |ui| {
                         ui.label(strong("Оперативная память", 14.));
