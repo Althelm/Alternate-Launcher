@@ -46,8 +46,8 @@ jobs:
           printf '%s' '{"activeId":"a","accounts":[{"id":"a","name":"Steve","type":"offline"}]}' > "$ALTERNATE_LAUNCHER_HOME/accounts.json"
           printf '%s' '[{"id":"inst_test","name":"Моя сборка","version":"1.20.4","loader":""}]' > "$ALTERNATE_LAUNCHER_HOME/instances.json"
           printf '%s' '{"history":[{"label":"Minecraft 1.20.4","detail":"Обычная игра"}]}' > "$ALTERNATE_LAUNCHER_HOME/quickplay.json"
-          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' bash -c 'native/target/release/alternate-launcher-native & pid=$!; sleep 8; import -window root -resize 960x600 -quality 45 native-ui.jpg; kill "$pid"; wait "$pid" 2>/dev/null || true'
-          python3 -c 'import base64; from pathlib import Path; s=base64.b64encode(Path("native-ui.jpg").read_bytes()).decode(); assert len(s)<60000; print("::notice::NATIVE_SCREENSHOT:"+s)'
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' bash -c 'native/target/release/alternate-launcher-native & pid=$!; sleep 8; import -window root -resize 800x500 -quality 30 native-ui.jpg; kill "$pid"; wait "$pid" 2>/dev/null || true'
+          python3 -c 'import base64; from pathlib import Path; s=base64.b64encode(Path("native-ui.jpg").read_bytes()).decode(); [print(f"::notice::NATIVE_SCREENSHOT_{i//3500:03}:"+s[i:i+3500]) for i in range(0,len(s),3500)]'
       - name: Real vanilla installation and startup
         if: runner.os == 'Linux'
         timeout-minutes: 12

@@ -147,6 +147,18 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
+    fn reads_legacy_recent_history_without_changes() {
+        let root = temp();
+        let json = r#"{"history":[{"label":"Мир","detail":"1.20.4","type":"world"},{"label":"Сервер"},{"label":"Сборка"},{"label":"Четвёртая"}]}"#;
+        fs::write(root.join("quickplay.json"), json).unwrap();
+        let lib = Library::load(&root);
+        assert_eq!(lib.recent.len(), 3);
+        assert_eq!(lib.recent[0].label, "Мир");
+        assert_eq!(lib.recent[0].detail, "1.20.4");
+        assert_eq!(fs::read_to_string(root.join("quickplay.json")).unwrap(), json);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn invalid_files_and_unsafe_instance_id_are_reported() {
         let root = temp();
         fs::write(root.join("settings.json"), "not json").unwrap();
