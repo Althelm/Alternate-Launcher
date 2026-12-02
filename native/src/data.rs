@@ -8,6 +8,7 @@ pub struct Library {
     pub active_id: String,
     pub instances: Vec<Instance>,
     pub worlds: Vec<World>,
+    pub recent: Vec<Recent>,
     pub warnings: Vec<String>,
 }
 #[derive(Debug)]
@@ -16,6 +17,8 @@ pub struct Account { pub id: String, pub name: String, pub kind: String }
 pub struct Instance { pub id: String, pub name: String, pub version: String, pub loader: String }
 #[derive(Debug)]
 pub struct World { pub name: String, pub location: String }
+#[derive(Debug)]
+pub struct Recent { pub label: String, pub detail: String }
 
 pub fn data_dir() -> Result<PathBuf, String> {
     if let Some(path) = env::var_os("ALTERNATE_LAUNCHER_HOME").filter(|p| !p.is_empty()) { return Ok(path.into()); }
@@ -108,6 +111,13 @@ impl Library {
                     else { lib.warnings.push(format!("Сборка «{label}»: небезопасный идентификатор, миры пропущены")); }
                 }
             } else { lib.warnings.push("instances.json: ожидался массив".into()); }
+        }
+        if let Some(value) = read_json(root, "quickplay.json", &mut lib.warnings) {
+            if let Some(history) = value.get("history").and_then(Value::as_array) {
+                lib.recent = history.iter().take(3).map(|entry| Recent {
+                    label: text(entry, "label").to_owned(), detail: text(entry, "detail").to_owned(),
+                }).filter(|entry| !entry.label.is_empty()).collect();
+            }
         }
         lib.worlds.sort_by(|a, b| (&a.location, &a.name).cmp(&(&b.location, &b.name)));
         lib

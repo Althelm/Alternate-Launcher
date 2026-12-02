@@ -26,4 +26,4 @@ cargo run --release --manifest-path native/Cargo.toml
 
 ## Использованные компоненты
 
-Ядро загрузки и запуска базируется на `minecraft-java-rs-core` (MIT); его исходники, лицензия и список локальных изменений находятся в `vendor/minecraft-java-rs-core`. Шрифт DejaVu Sans включён для поддержки кириллицы; лицензия в `assets/DejaVu-LICENSE.txt`.
+Ядро загрузки и запуска базируется на `minecraft-java-rs-core` (MIT); его исходники, лицензия и список локальных изменений находятся в `vendor/minecraft-java-rs-core`. Использованы шрифты Onest и DejaVu Sans; лицензии лежат в `assets/ONEST-LICENSE.txt` и `assets/DejaVu-LICENSE.txt`. Логотип и изображение главного экрана взяты из существующих ресурсов проекта (`public/assets`).

@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 eframe = { version = "0.27.2", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 serde_json = "1.0"
+image = { version = "0.24.9", default-features = false, features = ["jpeg", "png"] }
 md-5 = "0.10"
 fs2 = "0.4"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "process"] }
