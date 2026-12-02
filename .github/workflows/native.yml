@@ -41,19 +41,27 @@ jobs:
         run: |
           export ALTERNATE_LAUNCHER_HOME="$RUNNER_TEMP/alternate-native-empty"
           set +e
-          xvfb-run -a timeout 10s native/target/release/alternate-launcher-native
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 10s native/target/release/alternate-launcher-native > smoke.log 2>&1
           result=$?
           set -e
-          test "$result" -eq 124
+          if [ "$result" -ne 124 ]; then
+            echo "::error::Linux window exited with status $result (expected timeout 124)"
+            while IFS= read -r line; do echo "::error::$line"; done < smoke.log
+            exit 1
+          fi
       - name: Windows window smoke test
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $env:ALTERNATE_LAUNCHER_HOME = Join-Path $env:RUNNER_TEMP 'alternate-native-empty'
-          $p = Start-Process -FilePath (Resolve-Path 'native/target/release/alternate-launcher-native.exe') -PassThru
+          $p = Start-Process -FilePath (Resolve-Path 'native/target/release/alternate-launcher-native.exe') -PassThru -RedirectStandardError 'smoke-error.log'
           Start-Sleep -Seconds 10
           $p.Refresh()
-          if ($p.HasExited) { throw "Native window exited early with code $($p.ExitCode)" }
+          if ($p.HasExited) {
+            Write-Output "::error::Native window exited early with code $($p.ExitCode)"
+            Get-Content 'smoke-error.log' | ForEach-Object { Write-Output "::error::$_" }
+            exit 1
+          }
           Stop-Process -Id $p.Id -Force
       - uses: actions/upload-artifact@v4
         with:
