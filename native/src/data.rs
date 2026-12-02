@@ -127,10 +127,9 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
     fn temp() -> PathBuf {
-        let p = env::temp_dir().join(format!("alternate-native-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        fs::create_dir_all(&p).unwrap(); p
+        // Parallel tests on Windows can observe identical clock timestamps.
+        tempfile::Builder::new().prefix("alternate-native-").tempdir().unwrap().keep()
     }
     #[test]
     fn reads_legacy_data_without_touching_it() {
