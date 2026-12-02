@@ -62,7 +62,7 @@ export async function loadCore() {
   else S.selectedInstance = '';
 
   // акцент
-  if (S.settings.accent) document.documentElement.style.setProperty('--accent', S.settings.accent);
+  if (S.settings.accent && S.settings.accent.toLowerCase() !== '#00a9fe') document.documentElement.style.setProperty('--accent', S.settings.accent);
   return S;
 }
 
@@ -94,7 +94,7 @@ export async function refreshInstalled() {
 export async function refreshSettings() {
   const r = await api('/api/settings');
   S.settings = r.settings;
-  if (S.settings.accent) document.documentElement.style.setProperty('--accent', S.settings.accent);
+  if (S.settings.accent && S.settings.accent.toLowerCase() !== '#00a9fe') document.documentElement.style.setProperty('--accent', S.settings.accent);
 }
 
 export async function refreshFriends() {

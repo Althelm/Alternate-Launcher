@@ -1,8 +1,10 @@
 // Мастерская: Modrinth + CurseForge, управление установленным, установка из ZIP.
 import { api, nf, downloadPlan, b64 } from '../net.js';
 import { S, refreshInstances } from '../state.js';
-import { esc, toast, fmtBytes, openModal, confirmDialog, debounce } from '../ui.js';
+import { esc, toast, fmtBytes, openModal, confirmDialog, debounce, progressOverlay } from '../ui.js';
 import { ic } from '../icons.js';
+import { installLoaderProfile } from '../loaders.js';
+import { ftbFiles, ftbTargets } from '../ftb.js';
 
 const PROJECT_TYPES = [
   { id: 'mod', label: 'Моды', folder: 'mods', ext: 'jar', mr: 'mod', cfClass: 6, icon: 'puzzle' },
@@ -24,11 +26,12 @@ let mrCategories = null; // кэш /v2/tag/category
 export async function render(root) {
   root.innerHTML = `
     <div class="view-head">
-      <div><h1>Мастерская</h1><p>Моды, ресурспаки, датапаки и шейдеры с Modrinth и CurseForge — или свой архив.</p></div>
+      <div><h1>Мастерская</h1><p>Моды и сборки из Modrinth, CurseForge и FTB — или свой архив.</p></div>
     </div>
     <div class="tabs" id="w-tabs">
       <button class="tab" data-tab="modrinth"><span class="dot mr"></span>Modrinth</button>
       <button class="tab" data-tab="curseforge"><span class="dot cf"></span>CurseForge</button>
+      <button class="tab" data-tab="ftb">${ic('package')} FTB</button>
       <button class="tab" data-tab="installed">${ic('folder')} Установлено</button>
       <button class="tab" data-tab="zip">${ic('package')} Установить из ZIP</button>
     </div>
@@ -47,10 +50,11 @@ function targetSelectHtml() {
 }
 
 function draw(root) {
-  root.querySelectorAll('#w-tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  root.querySelectorAll('#w-tabs .tab').forEach((b) => { const selected = b.dataset.tab === tab; b.classList.toggle('active', selected); b.setAttribute('aria-pressed', String(selected)); });
   const body = root.querySelector('#w-body');
   if (tab === 'modrinth') drawSearch(root, body, 'modrinth');
   else if (tab === 'curseforge') drawSearch(root, body, 'curseforge');
+  else if (tab === 'ftb') drawFTB(body);
   else if (tab === 'installed') drawInstalled(root, body);
   else drawZip(root, body);
 }
@@ -278,15 +282,11 @@ async function pickModrinthVersion(project, gameVersion) {
   const params = new URLSearchParams();
   const ver = gameVersion || S.selectedVersion;
   if (ver) params.set('game_versions', JSON.stringify([ver]));
+  if (loader && (ptype === 'mod' || ptype === 'modpack')) params.set('loaders', JSON.stringify([loader]));
   const r = await nf(`https://api.modrinth.com/v2/project/${project.project_id || project.slug}/version?${params}`);
   if (!r.ok) throw new Error('Modrinth versions: HTTP ' + r.status);
   let versions = r.json();
-  if (!versions.length && ver) {
-    const r2 = await nf(`https://api.modrinth.com/v2/project/${project.project_id || project.slug}/version`);
-    if (!r2.ok) throw new Error('Modrinth versions: HTTP ' + r2.status);
-    versions = r2.json();
-    if (versions.length) toast('Версия не найдена', `Для ${ver} точной версии нет — взята последняя совместимая`, 'warn');
-  }
+  if (!versions.length && ver) throw new Error(`Для Minecraft ${ver}${loader ? ' и ' + loader : ''} подходящая версия проекта не найдена`);
   if (!versions.length) throw new Error('У проекта нет скачиваемых версий');
   // предпочитаем релизные
   versions.sort((a, b) => (a.version_type === 'release' ? 0 : 1) - (b.version_type === 'release' ? 0 : 1));
@@ -315,6 +315,17 @@ async function installModrinth(project, body) {
     const version = await pickModrinthVersion(project, gameVersion);
     const file = version.files?.find((f) => f.primary) || version.files?.[0];
     if (!file) throw new Error('Нет файла для скачивания');
+    if (t.id === 'modpack') {
+      const r = await nf(file.url);
+      if (!r.ok) throw new Error('Скачивание модпака: HTTP ' + r.status);
+      const up = await fetch('/api/packs/upload', { method: 'POST', body: r.bytes });
+      const uploaded = await up.json();
+      if (!up.ok) throw new Error(uploaded.error || 'Не удалось прочитать модпак');
+      const pack = (await api('/api/packs/analyze', { method:'POST', body:{ id:uploaded.id } })).pack;
+      await installPack(uploaded.id, pack, { createInst:true, target:'game', onStatus:() => {} });
+      toast('Модпак установлен', `${pack.name} — откройте «Сборки»`);
+      return;
+    }
     const filename = file.filename || (project.slug + '.' + t.ext);
     const vpath = targetVpath(folder, filename);
     const r = await nf(file.url, {});
@@ -349,6 +360,15 @@ async function installCurseForge(mod, body) {
     }
     if (!files.length) throw new Error('Нет файлов для скачивания');
     const file = files[0];
+    if (t.id === 'modpack') {
+      const r = await nf(file.downloadUrl);
+      if (!r.ok) throw new Error('Скачивание модпака: HTTP ' + r.status);
+      const up = await fetch('/api/packs/upload', { method:'POST', body:r.bytes });
+      const uploaded = await up.json(); if (!up.ok) throw new Error(uploaded.error || 'Не удалось прочитать архив');
+      const pack = (await api('/api/packs/analyze', { method:'POST', body:{ id:uploaded.id } })).pack;
+      await installPack(uploaded.id, pack, { createInst:true, target:'game', onStatus:() => {} });
+      toast('Модпак установлен', `${pack.name} — откройте «Сборки»`); return;
+    }
     const vpath = customFolder ? `${customFolder}/${file.fileName}` : targetVpath(t.folder, file.fileName);
     const r = await nf(file.downloadUrl, {});
     if (!r.ok) throw new Error('Скачивание: HTTP ' + r.status);
@@ -460,8 +480,8 @@ async function drawZip(root, body) {
           <b>Modrinth (.mrpack)</b>, <b>CurseForge</b>, <b>MultiMC/Prism</b>, <b>мир</b> или обычный набор файлов
           (mods/, resourcepacks/, config/…).</p>
         <div class="field">
-          <label>Файл ZIP</label>
-          <input type="file" id="zip-file" accept=".zip,.mrpack" class="input" style="padding:7px">
+          <label for="zip-file">Файл ZIP</label>
+          <div class="file-picker"><input type="file" id="zip-file" accept=".zip,.mrpack" class="file-picker-input"><label class="file-picker-button" for="zip-file">Выбрать файл</label><span id="zip-file-name">Файл не выбран</span></div>
         </div>
         <div class="field">
           <label>Куда устанавливать</label>
@@ -490,6 +510,7 @@ async function drawZip(root, body) {
     </div>`;
 
   const fileInput = body.querySelector('#zip-file');
+  fileInput.addEventListener('change', () => { body.querySelector('#zip-file-name').textContent = fileInput.files[0]?.name || 'Файл не выбран'; });
   const result = body.querySelector('#zip-result');
   body.querySelector('#zip-target').onchange = (e) => { target = e.target.value; };
 
@@ -528,58 +549,111 @@ async function drawZip(root, body) {
 }
 
 async function applyPack(uploadId, pack, resultEl, body) {
-  const target = body.querySelector('#zip-target').value;
-  const createInst = body.querySelector('#zip-newinst').checked;
   const prog = resultEl.querySelector('#zip-progress');
+  const button = resultEl.querySelector('#zip-apply'); button.disabled = true;
   try {
-    let instanceId = target.startsWith('instances:') ? target.split(':')[1] : '';
-
-    // 1) скачивание файлов с внешних URL (mrpack / curseforge)
-    if (pack.files?.length && (pack.type === 'mrpack' || pack.type === 'curseforge')) {
-      const plan = pack.files.map((f) => {
-        if (f.urls?.length) return { url: f.urls[0], path: f.path, sha1: f.sha1 || '', size: f.size || 0 };
-        return f.fileId ? { cfFileId: f.fileId, projectId: f.projectId, path: f.path, size: 0 } : null;
-      }).filter(Boolean);
-
-      // curseforge: резолвим downloadUrl
-      const headers = {};
-      if (S.settings.cfApiKey) headers['x-api-key'] = S.settings.cfApiKey;
-      const resolved = [];
-      for (const p of plan) {
-        if (p.cfFileId !== undefined) {
-          prog.textContent = `CurseForge: резолв файла ${p.cfFileId}…`;
-          const r = await nf(`https://api.curseforge.com/v1/mods/${p.projectId}/files/${p.cfFileId}`, { headers });
-          if (!r.ok) throw new Error(`CurseForge файл ${p.cfFileId}: HTTP ${r.status} (нужен API-ключ?)`);
-          const file = r.json().data;
-          if (!file?.downloadUrl) throw new Error('CurseForge не отдал ссылку на скачивание');
-          resolved.push({ url: file.downloadUrl, path: p.path, sha1: '', size: file.fileLength || 0 });
-        } else resolved.push(p);
-      }
-      const progress = (await import('../ui.js')).progressOverlay('Установка файлов сборки');
-      try {
-        await downloadPlan(resolved, {
-          signal: progress.signal,
-          onProgress: (p) => progress.update({ ...p, sub: 'Файлы сборки…' }),
-        });
-      } finally { progress.close(); }
-    }
-
-    // 2) распаковка overrides / loose
-    prog.textContent = 'Распаковка архива…';
-    const ap = await api('/api/packs/apply', {
-      method: 'POST',
-      body: { id: uploadId, target: createInst && pack.type !== 'world' && pack.type !== 'loose' ? target : target, createInstance: createInst && ['mrpack', 'curseforge', 'multimc'].includes(pack.type), instanceName: pack.name, instanceVersion: pack.gameVersion },
+    await installPack(uploadId, pack, {
+      target: body.querySelector('#zip-target').value,
+      createInst: body.querySelector('#zip-newinst').checked,
+      onStatus: text => { prog.textContent = text; },
     });
-
-    if (ap.instance) {
-      await refreshInstances();
-      toast('Сборка создана', `${ap.instance.name} (${ap.instance.version || '?'})`);
-    }
-    toast('Установлено', `Файлов распаковано: ${ap.extracted}`);
-    prog.innerHTML = '<b class="accent">Готово ✓</b>';
-    resultEl.innerHTML += `<div class="small muted mt">Распаковано: ${ap.extracted} файлов.</div>`;
+    prog.textContent = 'Готово';
+    toast('Архив установлен', pack.name);
   } catch (e) {
     toast('Ошибка установки', e.message, 'err', 9000);
-    prog.innerHTML = `<b class="danger-txt">${esc(e.message)}</b>`;
+    prog.textContent = e.message; button.disabled = false;
   }
+}
+
+async function installPack(uploadId, pack, { target, createInst, onStatus }) {
+  const isPack = ['mrpack', 'curseforge', 'multimc'].includes(pack.type);
+  let created = '';
+  try {
+    if (isPack && !createInst) throw new Error('Импорт модпака требует отдельной сборки, чтобы не повредить существующие миры и моды');
+    if (isPack && createInst) {
+      if (pack.loader && !pack.loaderSpec) throw new Error('Указанный в архиве загрузчик пока не поддерживается');
+      if (!pack.gameVersion) throw new Error('В архиве не указана версия Minecraft');
+      onStatus('Подготавливаем Minecraft и загрузчик…');
+      const spec = pack.loaderSpec;
+      const version = await installLoaderProfile(spec?.kind || 'vanilla', pack.gameVersion, spec?.version || '');
+      const r = await api('/api/instances', { method:'POST', body:{ name:pack.name, version, description:pack.description || '' } });
+      created = r.instance.id;
+      target = `instances:${created}`;
+      await api('/api/instances/update', { method:'POST', body:{ id:created, patch:{ loader:pack.loader || '', packType:pack.type } } });
+    }
+    const base = target.startsWith('instances:') ? `${target}/game` : 'game';
+    if (pack.files?.length && (pack.type === 'mrpack' || pack.type === 'curseforge')) {
+      const resolved = [];
+      const headers = S.settings.cfApiKey ? { 'x-api-key':S.settings.cfApiKey } : {};
+      for (const f of pack.files) {
+        if (f.env?.client === 'unsupported') continue;
+        if (f.urls?.length) resolved.push({ urls:f.urls, url:f.urls[0], path:`${base}/${f.path}`, sha1:f.sha1 || '', size:f.size || 0 });
+        else if (f.fileId) {
+          if (!S.settings.cfApiKey) throw new Error('Для этого архива CurseForge нужен API-ключ в настройках');
+          onStatus(`Получаем сведения о файле ${f.fileId}…`);
+          const response = await nf(`https://api.curseforge.com/v1/mods/${f.projectId}/files/${f.fileId}`, { headers });
+          if (!response.ok) throw new Error(`CurseForge: HTTP ${response.status}`);
+          const item = response.json().data;
+          if (!item?.downloadUrl || !item.fileName || /[\\/]/.test(item.fileName) || item.fileName === '..') throw new Error(`CurseForge не разрешает загрузку файла ${f.fileId}`);
+          const hash = item.hashes?.find(h => h.algo === 1)?.value || '';
+          resolved.push({ url:item.downloadUrl, path:`${base}/mods/${item.fileName}`, sha1:hash, size:item.fileLength || 0 });
+        }
+      }
+      const progress = progressOverlay('Установка файлов сборки');
+      try { await downloadPlan(resolved, { signal:progress.signal, concurrency:3, onProgress:p => progress.update({ ...p, sub:'Скачиваем файлы сборки…' }) }); }
+      finally { progress.close(); }
+    }
+    onStatus('Распаковываем настройки и ресурсы…');
+    await api('/api/packs/apply', { method:'POST', body:{ id:uploadId, target, createInstance:false } });
+    await api('/api/packs/discard', { method:'POST', body:{ id:uploadId } }).catch(() => {});
+    await refreshInstances();
+    return created;
+  } catch (e) {
+    if (created) { await api('/api/instances/delete', { method:'POST', body:{ id:created, deleteFiles:true } }).catch(() => {}); await refreshInstances(); }
+    throw e;
+  }
+}
+
+// Каталог FTB через официальный API. Файлы установки проверяются по SHA-1.
+async function drawFTB(body) {
+  body.innerHTML = `<div class="panel"><h3>Сборки Feed The Beast</h3><p class="muted">Найдите готовую сборку. Для неё будет создана отдельная папка.</p><div class="toolbar"><input class="input" id="ftb-q" placeholder="Название, например Sky"><button class="btn primary" id="ftb-search">${ic('search')} Найти</button></div><div id="ftb-results" class="grid cols-3"><div class="hint">Введите не менее трёх букв.</div></div></div>`;
+  const query = body.querySelector('#ftb-q'); const results = body.querySelector('#ftb-results');
+  async function search() {
+    const term = query.value.trim();
+    if (term.length < 3) { results.innerHTML = '<div class="hint">Введите не менее трёх букв.</div>'; return; }
+    results.innerHTML = '<div class="muted">Ищем сборки…</div>';
+    try {
+      const found = await api(`/api/ftb/search?term=${encodeURIComponent(term)}`);
+      const packs = await Promise.all((found.packs || []).slice(0,8).map(id => api(`/api/ftb/pack/${Number(id)}`).catch(() => null)));
+      const valid = packs.filter(Boolean);
+      results.innerHTML = valid.length ? valid.map(p => `<div class="card"><h4>${esc(p.name)}</h4><p class="sub">${esc((p.synopsis || '').slice(0,150))}</p><button class="btn primary" data-ftb="${Number(p.id)}">Установить</button></div>`).join('') : '<div class="hint">Сборки FTB не найдены.</div>';
+      results.querySelectorAll('[data-ftb]').forEach(button => button.onclick = async () => {
+        button.disabled = true; let instance = '';
+        try {
+          const pack = valid.find(p => Number(p.id) === Number(button.dataset.ftb));
+          const version = (pack.versions || []).filter(v => !v.private && v.type === 'release').sort((a,b) => (b.updated || b.released || 0) - (a.updated || a.released || 0))[0];
+          if (!version) throw new Error('Нет доступной версии модпака');
+          button.textContent = 'Подготовка…';
+          const manifest = await api(`/api/ftb/pack/${Number(pack.id)}/${Number(version.id)}`);
+          const t = ftbTargets(manifest.targets || []);
+          if (!t.game) throw new Error('FTB не указал версию Minecraft');
+          const gameId = await installLoaderProfile(t.kind || 'vanilla', t.game, t.version || '');
+          const created = await api('/api/instances', { method:'POST', body:{ name:pack.name, version:gameId, description:pack.synopsis || '' } });
+          instance = created.instance.id;
+          const mem = Number(manifest.specs?.recommended || 0);
+          await api('/api/instances/update', { method:'POST', body:{ id:instance, patch:{ loader:t.kind || '', packType:'ftb', overrides:mem >= 512 && mem <= 65536 ? { memory:{ min:1024, max:mem } } : {} } } });
+          const files = ftbFiles(manifest.files || [], instance);
+          const progress = progressOverlay('Установка сборки FTB');
+          try { await downloadPlan(files, { concurrency:3, signal:progress.signal, onProgress:p => progress.update({ ...p, sub:`Скачиваем ${pack.name}…` }) }); }
+          finally { progress.close(); }
+          await refreshInstances(); toast('Сборка FTB установлена', `«${pack.name}» находится в разделе «Сборки»`);
+        } catch (e) {
+          if (instance) { await api('/api/instances/delete', { method:'POST', body:{ id:instance, deleteFiles:true } }).catch(() => {}); await refreshInstances(); }
+          if (e.message !== 'Отменено') toast('Не удалось установить FTB', e.message, 'err', 10000);
+        } finally { button.disabled = false; button.textContent = 'Установить'; }
+      });
+    } catch (e) { results.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+  }
+  body.querySelector('#ftb-search').onclick = search;
+  query.onkeydown = e => { if (e.key === 'Enter') search(); };
 }

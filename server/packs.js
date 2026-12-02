@@ -2,7 +2,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
-import { UPLOADS, safeResolve } from './util.js';
+import { UPLOADS, INSTANCES, safeResolve } from './util.js';
 import { gameDir, resolveVirtual } from './fsapi.js';
 import { state, getInstance, updateInstance } from './store.js';
 import { saveVersionJson } from './launch.js';
@@ -13,13 +13,19 @@ export function uploadPath(id) {
 }
 
 function norm(p) { return String(p).replace(/\\/g, '/'); }
+function safePackPath(p) {
+  const name = norm(p);
+  if (!name || name.startsWith('/') || name.includes(':') || name.includes('\0') || name.split('/').some(part => part === '..' || part === '.')) throw new Error('Небезопасный путь в архиве сборки');
+  return name;
+}
 
 /** Анализ ZIP: определяем формат и что нужно докачать. */
 export async function analyzePack(id) {
   const file = uploadPath(id);
   let zip;
   try { zip = new AdmZip(file); } catch (e) { throw new Error('Не удалось прочитать ZIP: ' + e.message); }
-  const entries = zip.getEntries().filter((e) => !e.isDirectory).map((e) => ({ name: norm(e.entryName), size: e.header.size }));
+  const entries = zip.getEntries().filter((e) => !e.isDirectory).map((e) => ({ name: safePackPath(e.entryName), size: e.header.size }));
+  if (entries.length > 50000 || entries.reduce((sum, e) => sum + e.size, 0) > 1024 * 1024 * 1024) throw new Error('Архив слишком большой');
   const has = (n) => entries.some((e) => e.name === n);
   const find = (re) => entries.find((e) => re.test(e.name));
 
@@ -27,19 +33,21 @@ export async function analyzePack(id) {
   if (has('modrinth.index.json')) {
     const idx = JSON.parse(zip.readAsText('modrinth.index.json'));
     const files = (idx.files || []).map((f) => ({
-      path: norm(f.path),
+      path: safePackPath(f.path),
       urls: f.downloads || [],
       size: f.fileSize || 0,
       sha1: f.hashes?.sha1 || '',
       env: f.env || null,
     }));
-    const overrides = entries.filter((e) => e.name.startsWith('overrides/')).map((e) => e.name);
+    if (files.some(f => f.env?.client !== 'unsupported' && (!f.urls.length || !/^[a-f0-9]{40}$/i.test(f.sha1)))) throw new Error('В Modrinth-модпаке отсутствует ссылка или SHA-1 файла');
+    const overrides = entries.filter((e) => e.name.startsWith('overrides/') || e.name.startsWith('client-overrides/')).map((e) => e.name);
     return {
       type: 'mrpack',
       name: idx.name || 'Modrinth-сборка',
       description: idx.description || '',
       gameVersion: idx.dependencies?.minecraft || '',
       loader: loaderFromMrpack(idx.dependencies),
+      loaderSpec: loaderSpecFromMrpack(idx.dependencies),
       files,
       overrides,
       summary: `Файлов в индексе: ${files.length}, overrides: ${overrides.length}`,
@@ -56,7 +64,8 @@ export async function analyzePack(id) {
         projectId: f.projectID,
         required: f.required !== false,
       }));
-      const overrides = entries.filter((e) => e.name.startsWith('overrides/')).map((e) => e.name);
+      if (files.some(f => f.env?.client !== 'unsupported' && (!f.urls.length || !/^[a-f0-9]{40}$/i.test(f.sha1)))) throw new Error('В Modrinth-модпаке отсутствует ссылка или SHA-1 файла');
+    const overrides = entries.filter((e) => e.name.startsWith('overrides/') || e.name.startsWith('client-overrides/')).map((e) => e.name);
       return {
         type: 'curseforge',
         name: manifest.name || 'CurseForge-сборка',
@@ -64,6 +73,7 @@ export async function analyzePack(id) {
         gameVersion: manifest.minecraft?.version || '',
         modloaders: manifest.minecraft?.modLoaders || [],
         loader: (manifest.minecraft?.modLoaders || []).map((m) => m.id || '').join(', '),
+      loaderSpec: loaderSpecFromCurse(manifest.minecraft?.modLoaders || []),
         files,
         overrides,
         summary: `Модов/файлов: ${files.length}, overrides: ${overrides.length}`,
@@ -85,6 +95,7 @@ export async function analyzePack(id) {
       description: '',
       gameVersion: mc?.version || '',
       loader: loaderC ? `${loaderC.uid} ${loaderC.version || ''}` : '',
+      loaderSpec: loaderC ? { kind: /neoforge/.test(loaderC.uid) ? 'neoforge' : /forge/.test(loaderC.uid) ? 'forge' : /quilt/.test(loaderC.uid) ? 'quilt' : 'fabric', version: loaderC.version || '' } : null,
       components,
       files: [],
       overrides,
@@ -143,11 +154,22 @@ export async function analyzePack(id) {
 
 function loaderFromMrpack(deps = {}) {
   const out = [];
-  if (deps.fabric) out.push('fabric ' + deps.fabric);
-  if (deps.quilt) out.push('quilt ' + deps.quilt);
+  if (deps['fabric-loader'] || deps.fabric) out.push('fabric ' + (deps['fabric-loader'] || deps.fabric));
+  if (deps['quilt-loader'] || deps.quilt) out.push('quilt ' + (deps['quilt-loader'] || deps.quilt));
   if (deps.forge) out.push('forge ' + deps.forge);
   if (deps.neoforge) out.push('neoforge ' + deps.neoforge);
+  for (const [key, value] of Object.entries(deps)) if (!['minecraft','fabric-loader','fabric','quilt-loader','quilt','forge','neoforge'].includes(key)) out.push(key + ' ' + value);
   return out.join(', ');
+}
+
+function loaderSpecFromMrpack(deps = {}) {
+  for (const [key, kind] of [['fabric-loader','fabric'], ['fabric','fabric'], ['quilt-loader','quilt'], ['quilt','quilt'], ['forge','forge'], ['neoforge','neoforge']]) if (deps[key]) return { kind, version: deps[key] };
+  return null;
+}
+function loaderSpecFromCurse(loaders) {
+  const id = String((loaders.find(x => x.primary) || loaders[0])?.id || '');
+  const m = /^(fabric|quilt|forge|neoforge)-(.+)$/i.exec(id);
+  return m ? { kind: m[1].toLowerCase(), version: m[2] } : null;
 }
 
 /**
@@ -160,6 +182,14 @@ export async function applyPack(id, { target = 'game', createInstance = false, i
   const info = await analyzePack(id);
   const zip = new AdmZip(file);
 
+  let createdInstance = null;
+  if (createInstance) {
+    const { createInstance: mk } = await import('./store.js');
+    createdInstance = mk({ name: instanceName || info.name, version: instanceVersion || info.gameVersion, description: info.description || info.summary || '' });
+    target = `instances:${createdInstance.id}`;
+    updateInstance(createdInstance.id, { loader: info.loader || '', packType: info.type, packFile: id });
+  }
+  try {
   let destVirtual;
   let instanceId = '';
   if (target.startsWith('instances:')) {
@@ -186,20 +216,20 @@ export async function applyPack(id, { target = 'game', createInstance = false, i
       } catch {}
       for (const e of zip.getEntries()) {
         if (e.isDirectory) continue;
-        entriesToExtract.push({ entry: e, dest: `game/saves/${sanitize(worldName)}/${norm(e.entryName)}` });
+        entriesToExtract.push({ entry: e, dest: `${destVirtual}/saves/${sanitize(worldName)}/${safePackPath(e.entryName)}` });
       }
     } else {
       for (const e of zip.getEntries()) {
         if (e.isDirectory) continue;
-        entriesToExtract.push({ entry: e, dest: `game/${norm(e.entryName)}` }); // уже содержит saves/<мир>/...
+        entriesToExtract.push({ entry: e, dest: `${destVirtual}/${safePackPath(e.entryName)}` }); // уже содержит saves/<мир>/...
       }
     }
   } else if (info.type === 'mrpack' || info.type === 'curseforge') {
     for (const e of zip.getEntries()) {
       if (e.isDirectory) continue;
-      const n = norm(e.entryName);
-      if (n.startsWith('overrides/')) {
-        const rel = n.slice('overrides/'.length);
+      const n = safePackPath(e.entryName);
+      if (n.startsWith('overrides/') || n.startsWith('client-overrides/')) {
+        const rel = n.slice(n.indexOf('/') + 1);
         if (!rel || rel.startsWith('..')) continue;
         entriesToExtract.push({ entry: e, dest: `${destVirtual}/${rel}` });
       }
@@ -210,7 +240,8 @@ export async function applyPack(id, { target = 'game', createInstance = false, i
       if (e.isDirectory) continue;
       const n = norm(e.entryName);
       if (n === 'mmc-pack.json' || n === 'instance.cfg' || n.startsWith('patches/')) continue;
-      entriesToExtract.push({ entry: e, dest: `${destVirtual}/${n}` });
+      const rel = n.startsWith('.minecraft/') ? n.slice('.minecraft/'.length) : n.startsWith('minecraft/') ? n.slice('minecraft/'.length) : n;
+      entriesToExtract.push({ entry: e, dest: `${destVirtual}/${rel}` });
     }
   } else {
     // loose / unknown — всё, кроме мусора
@@ -229,17 +260,7 @@ export async function applyPack(id, { target = 'game', createInstance = false, i
     written.push(dest);
   }
 
-  // Создание сборки по желанию (для mrpack/CF)
-  let instance = null;
-  if (createInstance) {
-    const { createInstance: mk } = await import('./store.js');
-    instance = mk({
-      name: instanceName || info.name,
-      version: instanceVersion || info.gameVersion,
-      description: info.description || info.summary || '',
-    });
-    updateInstance(instance.id, { loader: info.loader || '', packType: info.type, packFile: id });
-  }
+  const instance = createdInstance;
 
   return {
     type: info.type,
@@ -251,6 +272,14 @@ export async function applyPack(id, { target = 'game', createInstance = false, i
     instance,
     summary: info.summary,
   };
+  } catch (err) {
+    if (createdInstance) {
+      const { removeInstance } = await import('./store.js');
+      removeInstance(createdInstance.id);
+      await fsp.rm(path.join(INSTANCES, createdInstance.id), { recursive: true, force: true });
+    }
+    throw err;
+  }
 }
 
 function sanitize(name) {

@@ -22,9 +22,9 @@ import {
   existsBatch, writeFileChecked, writeManyBase64, listDir, removePath, mkdirp, gameDir, resolveVirtual,
 } from './fsapi.js';
 import {
-  prepare, buildCommand, startRun, stopRun, runs, findJava, saveVersionJson,
+  prepare, buildCommand, startRun, stopRun, runs, findJava, inspectJava, saveVersionJson,
   versionsDir, instanceGameDir, patchOptions, wsClients, requiredJava, loadVersionJson,
-  supportsQuickPlay, supportsServerArg, resolveChain, mergeVersions,
+  supportsQuickPlay, supportsServerArg, resolveChain, mergeVersions, extractNatives,
 } from './launch.js';
 import { analyzePack, applyPack, uploadPath } from './packs.js';
 import { readServersDat, readLevelDat } from './nbt.js';
@@ -32,6 +32,8 @@ import { handleConnection, listFriends, addFriendLocal, deleteFriend, friendCode
 import { refreshMicrosoft, uploadSkinToMojang } from './auth.js';
 import { bundledJavas, extractJavaArchive, JAVA_DIR } from './java.js';
 import { installJava } from './mojang-java.js';
+import { installForge } from './loaders.js';
+import { lookupHash, uploadScan, scanStatus, SCAN_LIMIT } from './virustotal.js';
 import AdmZip from 'adm-zip';
 import { accountSkinPath, listRecentSkins, recentSkinPath, saveSkin, seedRecentSkins } from './skins.js';
 
@@ -65,7 +67,7 @@ function asyncRoute(fn) {
 
 // ---------- здоровье / инфо ----------
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, name: 'Alternate Launcher', version: '1.2.1', time: Date.now() });
+  res.json({ ok: true, name: 'Alternate Launcher', version: '1.3.0-beta.1', time: Date.now() });
 });
 
 app.get('/api/launcher-info', asyncRoute(async (req, res) => {
@@ -134,7 +136,12 @@ app.post('/api/presets/active', asyncRoute(async (req, res) => {
 // ---------- Java (встроенная + автозагрузка) ----------
 app.get('/api/java', (req, res) => {
   const required = Number(req.query.required) || 0;
-  res.json({ ok: true, java: findJava(required), installed: bundledJavas(), dir: JAVA_DIR });
+  const instance = req.query.instanceId ? getInstance(String(req.query.instanceId)) : null;
+  if (req.query.instanceId && !instance) return res.status(404).json({ ok: false, error: 'Сборка не найдена' });
+  const custom = instance?.overrides?.javaPath;
+  const java = custom ? inspectJava(custom) : findJava(required);
+  if (custom && (!java || java.major < required)) return res.status(400).json({ ok: false, error: `В сборке указан неподходящий путь Java${java ? ` (версия ${java.major})` : ''}. Для игры нужна Java ${required} или новее. Измените путь в настройках сборки.` });
+  res.json({ ok: true, java, installed: bundledJavas(), dir: JAVA_DIR });
 });
 
 app.get('/api/java/required', asyncRoute(async (req, res) => {
@@ -333,6 +340,11 @@ app.post('/api/launch', asyncRoute(async (req, res) => {
     preset,
   });
 
+  // Старые версии используют отдельные native-классификаторы.
+  const resolvedVersion = mergeVersions(await resolveChain(b.versionId));
+  await extractNatives(resolvedVersion, { has_custom_resolution: !!b.customResolution, is_demo_user: !!b.demo,
+    has_quick_plays_support: !!quickPlay, is_quick_play_singleplayer: quickPlay === 'singleplayer',
+    is_quick_play_multiplayer: quickPlay === 'multiplayer', is_quick_play_realms: false });
   // fullscreen → options.txt
   const gd = b.instanceId ? instanceGameDir(b.instanceId) : gameDir();
   await patchOptions(gd, { fullscreen: state.settings.resolution?.fullscreen ? 'true' : 'false' });
@@ -514,6 +526,15 @@ app.post('/api/skins/apply', asyncRoute(async (req, res) => {
   const buf = await fsp.readFile(recentSkinPath(selected.id));
   res.json(await applySkin(acc, buf, selected.model, false));
 }));
+// Кэш текущего официального скина без повторной отправки на серверы Mojang.
+app.post('/api/skins/cache', asyncRoute(async (req, res) => {
+  const acc = state.accounts.accounts.find(a => a.uuid === String(req.headers['x-uuid'] || '') && a.type === 'microsoft');
+  if (!acc) return res.status(404).json({ ok: false, error: 'Аккаунт не найден' });
+  const chunks = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > 2 * 1024 * 1024) return res.status(413).json({ ok: false, error: 'Файл больше 2 МБ' }); chunks.push(c); }
+  await saveSkin(acc, Buffer.concat(chunks), req.headers['x-model'] === 'slim' ? 'slim' : 'classic', { record: false });
+  saveAccounts(); ok(res);
+}));
 app.post('/api/skins/upload', asyncRoute(async (req, res) => {
   const uuid = String(req.headers['x-uuid'] || '');
   const acc = state.accounts.accounts.find(a => a.uuid === uuid);
@@ -533,6 +554,14 @@ app.get('/api/skins/:uuid', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.type('png').sendFile(file);
 });
+
+// Официальные установщики Forge и NeoForge (с проверкой SHA-1).
+app.post('/api/loaders/install', asyncRoute(async (req, res) => {
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+  const version = await installForge({ ...req.body, signal: controller.signal });
+  if (!controller.signal.aborted) ok(res, { version });
+}));
 
 // ---------- сборки ----------
 app.get('/api/instances', asyncRoute(async (req, res) => {
@@ -749,9 +778,14 @@ const PROXY_ALLOW = [
   /^https:\/\/([a-z0-9.-]+\.)?modrinth\.com\//i,
   /^https:\/\/([a-z0-9.-]+\.)?curseforge\.com\//i,
   /^https:\/\/([a-z0-9.-]+\.)?forgecdn\.net\//i,
+  /^https:\/\/(?:api|files|cdn)\.feed-the-beast\.com\//i,
   /^https:\/\/api\.cfwidget\.com\//i,
   /^https:\/\/meta\.fabricmc\.net\//i,
   /^https:\/\/meta\.quiltmc\.org\//i,
+  /^https:\/\/(?:files|maven)\.minecraftforge\.net\//i,
+  /^https:\/\/maven\.neoforged\.net\//i,
+  /^https:\/\/maven\.fabricmc\.net\//i,
+  /^https:\/\/maven\.quiltmc\.org\//i,
   /^https:\/\/libraries\.minecraft\.net\//i,
   /^https:\/\/resources\.download\.minecraft\.net\//i,
   /^https:\/\/piston-[a-z]+\.mojang\.com\//i,
@@ -761,8 +795,23 @@ const PROXY_ALLOW = [
 ];
 
 async function proxyFetch(url, { method = 'GET', headers = {}, body = null } = {}) {
-  if (!PROXY_ALLOW.some((re) => re.test(url))) throw new Error('URL вне белого списка: ' + url);
-  const res = await fetch(url, { method, headers, body, redirect: 'follow' });
+  const transport = globalThis.__launcherFetch || fetch;
+  let res;
+  for (let i = 0; i < 8; i++) {
+    if (!PROXY_ALLOW.some((re) => re.test(url))) throw new Error('URL вне белого списка: ' + url);
+    if (/^https:\/\/(?:api|files|cdn)\.feed-the-beast\.com\//i.test(url)) headers['User-Agent'] = 'AlternateLauncher/1.3 (github.com/Althelm/Alternate-Launcher)';
+    res = await transport(url, { method, headers, body, redirect: 'manual', signal: AbortSignal.timeout(120000) });
+    if (![301, 302, 303, 307, 308].includes(res.status)) break;
+    const location = res.headers.get('location');
+    if (!location) throw new Error('Некорректное перенаправление');
+    const next = new URL(location, url);
+    if (next.origin !== new URL(url).origin) {
+      headers = Object.fromEntries(Object.entries(headers).filter(([key]) => !/^(authorization|x-api-key|cookie)$/i.test(key)));
+    }
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && method.toUpperCase() === 'POST')) { method = 'GET'; body = null; }
+    url = next.href; res = null;
+  }
+  if (!res) throw new Error('Слишком много перенаправлений');
   const buf = Buffer.from(await res.arrayBuffer());
   const hdrs = {};
   for (const k of ['content-type', 'content-length', 'etag', 'last-modified', 'x-remaining-minutes']) {
@@ -781,6 +830,34 @@ app.post('/api/proxy', asyncRoute(async (req, res) => {
 app.get('/api/proxy', asyncRoute(async (req, res) => {
   const r = await proxyFetch(String(req.query.url || ''), { method: 'GET' });
   res.status(r.status).json(r);
+}));
+
+// FTB разрешает сторонние клиенты и просит представляться собственным User-Agent.
+async function ftbRequest(resource) {
+  const url = `https://api.feed-the-beast.com/v1/modpacks/public/modpack/${resource}`;
+  const transport = globalThis.__launcherFetch || fetch;
+  const response = await transport(url, { headers: { 'User-Agent': 'AlternateLauncher/1.3 (github.com/Althelm/Alternate-Launcher)', accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error(`FTB: HTTP ${response.status}`);
+  return response.json();
+}
+app.get('/api/ftb/search', asyncRoute(async (req, res) => {
+  const term = String(req.query.term || '').trim();
+  if (term.length < 3 || term.length > 100) return res.status(400).json({ ok:false, error:'Введите от 3 до 100 символов' });
+  ok(res, await ftbRequest(`search/8?term=${encodeURIComponent(term)}`));
+}));
+app.get('/api/ftb/pack/:id/:version?', asyncRoute(async (req, res) => {
+  if (!/^\d{1,12}$/.test(req.params.id) || (req.params.version && !/^\d{1,12}$/.test(req.params.version))) return res.status(400).json({ ok:false, error:'Некорректный номер сборки' });
+  ok(res, await ftbRequest(req.params.id + (req.params.version ? '/' + req.params.version : '')));
+}));
+
+// Проверка файлов: ключ не сохраняем, загрузка разрешена только после явного согласия.
+app.post('/api/scan/hash', asyncRoute(async (req, res) => ok(res, await lookupHash(req.body?.hash, req.body?.key))));
+app.post('/api/scan/status', asyncRoute(async (req, res) => ok(res, await scanStatus(req.body?.id, req.body?.key))));
+app.post('/api/scan/upload', asyncRoute(async (req, res) => {
+  if (req.headers['x-scan-consent'] !== 'yes') return res.status(400).json({ ok: false, error: 'Нужно подтвердить отправку файла стороннему сервису' });
+  const parts = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > SCAN_LIMIT) return res.status(413).json({ ok: false, error: 'Максимальный размер файла — 32 МБ' }); parts.push(c); }
+  ok(res, await uploadScan(Buffer.concat(parts), req.headers['x-api-key']));
 }));
 
 // ---------- статика ----------

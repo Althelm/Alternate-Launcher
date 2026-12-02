@@ -33,7 +33,7 @@ function draw(root) {
     return `
     <div class="card" data-id="${esc(a.id)}">
       <div class="row">
-        <div class="account-portrait">${a.skin?.file ? skinFace(`/api/skins/${encodeURIComponent(a.uuid)}?t=${a.skin.updatedAt || 0}`, a.skin.height) : ic('user', 30)}</div>
+        <div class="account-portrait account-full">${a.skin?.file ? `<canvas class="skin-figure" width="16" height="32" data-src="/api/skins/${encodeURIComponent(a.uuid)}?t=${a.skin.updatedAt || 0}" data-model="${esc(a.skin.model || 'classic')}" data-height="${a.skin.height === 32 ? 32 : 64}" aria-label="Выбранный скин"></canvas>` : ic('user', 30)}</div>
         <div style="flex:1;min-width:0">
           <div class="row"><h4 style="margin:0">${esc(a.label || a.name)}</h4>
             ${active ? '<span class="badge installed">активный</span>' : ''}
@@ -53,6 +53,7 @@ function draw(root) {
     </div>`;
   }).join('');
 
+  drawSkinFigures(list);
   list.querySelectorAll('.card').forEach((card) => {
     const id = card.dataset.id;
     const acc = S.accounts.find((x) => x.id === id);
@@ -288,7 +289,13 @@ async function openMicrosoft(root) {
     const mc = await exchangeToMinecraft(tokens, statusEl);
 
     // 4) сохранение на сервере лаунчера
-    await api('/api/accounts/microsoft', { method: 'POST', body: mc });
+    const saved = await api('/api/accounts/microsoft', { method: 'POST', body: mc });
+    if (mc.skinUrl && /^https:\/\/textures\.minecraft\.net\//i.test(mc.skinUrl)) {
+      try {
+        const texture = await nf(mc.skinUrl);
+        if (texture.ok) await fetch('/api/skins/cache', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'x-uuid': saved.account.uuid, 'x-model': mc.skinModel }, body: texture.bytes });
+      } catch { /* Авторизация остаётся успешной, если скин недоступен. */ }
+    }
     await refreshAccounts();
     m.close();
     toast('Вход выполнен', `${mc.name} — официальный аккаунт`);
@@ -371,6 +378,8 @@ async function exchangeToMinecraft(tokens, statusEl) {
   return {
     name: profile.name,
     uuid: profile.id,
+    skinUrl: profile.skins?.find(s => s.state === 'ACTIVE')?.url || '',
+    skinModel: profile.skins?.find(s => s.state === 'ACTIVE')?.variant === 'SLIM' ? 'slim' : 'classic',
     accessToken: mc.access_token,
     mcExpiresAt: Date.now() + (mc.expires_in || 86400) * 1000,
     refreshToken: tokens.refresh_token || '',

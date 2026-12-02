@@ -27,7 +27,7 @@ jobs:
           try { Wait-Process -Id $p.Id -Timeout 600 -ErrorAction Stop } catch { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'Desktop app smoke test timed out' }
           if (!(Test-Path $env:AL_DESKTOP_SMOKE_FILE)) { if (Test-Path ($env:AL_DESKTOP_SMOKE_FILE + '.error')) { Get-Content ($env:AL_DESKTOP_SMOKE_FILE + '.error') }; throw 'Desktop app smoke test failed' }
           $health = Get-Content $env:AL_DESKTOP_SMOKE_FILE | ConvertFrom-Json
-          if (!$health.ok -or $health.version -ne '1.2.1') { throw 'Unexpected app health response' }
+          if (!$health.ok -or $health.version -ne '1.3.0-beta.1') { throw 'Unexpected app health response' }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-desktop
@@ -67,8 +67,16 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Alternate Launcher ${TAG}" --generate-notes
+          if [[ "$TAG" == *-* ]]; then
+            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --latest=false --title "Alternate Launcher ${TAG}" --notes $'Предварительная версия: новый интерфейс, сборки и проверка файлов.\n\nForge, NeoForge, FTB и реальный запуск Minecraft ещё не проверены полностью. Перед использованием сохраните копию своих миров и сборок.\n\nVirusTotal требует собственного ключа; загруженные файлы могут стать доступны третьим лицам.'
+            fi
+            gh release upload "$TAG" dist/AlternateLauncher.exe dist/alternate-launcher --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          else
+            if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Alternate Launcher ${TAG}" --generate-notes
+            fi
+            gh release upload "$TAG" dist/AlternateLauncher.exe dist/alternate-launcher --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           fi
-          gh release upload "$TAG" dist/AlternateLauncher.exe dist/alternate-launcher --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

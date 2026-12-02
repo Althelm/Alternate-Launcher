@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS = {
   showOldAlpha: false,
   cfApiKey: '',
   msClientId: DEFAULT_MS_CLIENT_ID,
-  accent: '#00a9fe',
+  accent: '#fe3b00',
   launchPresets: [],
   activePresetId: '',
   launcherSubtitle: 'Alternate Launcher',

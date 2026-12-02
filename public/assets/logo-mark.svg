@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="874 635 294 258" role="img" aria-label="Alternate Launcher mark">
-  <title>Alternate Launcher mark</title>
-<path transform="matrix(1,0,0,-1,1073.5,808.7942)" d="M6.5-.000113 0 25.505616H42.5L34.363466 23.555338C21.868756 20.560435 11.532238 11.822062 6.5-.000113Z" fill="#ffffff"/>
-<path transform="matrix(1,0,0,-1,882,884.5)" d="M139.42969 241.5 0 0H66.56991L170.38303 179.8096 206 241.5H139.42969Z" fill="#fefefd"/>
-<path transform="matrix(1,0,0,-1,882,783.5)" d="M206 140.5 170.38303 78.8096 191.5 0H243.64687C228.94486 54.868669 220.70201 85.63133 206 140.5Z" fill="#b1e3fc"/>
-<path transform="matrix(1,0,0,-1,1126,817)" d="M0 34H34V0H0V34Z" fill="#aee4fe"/>
-<path transform="matrix(1,0,0,-1,1080,863)" d="M0 46H46V0H0V46Z" fill="#fdfdfd"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="873 633 298 261" role="img" aria-label="Alternate Launcher">
+<path transform="matrix(1,0,0,-1,964,831)" d="M111 48H153L151.77378 47.693445C134.38791 43.346979 118.86382 33.517438 107.5 19.660181L0 0 89.518428 32.350717C97.047878 35.07176 103.75745 39.671068 109.01084 45.71247L111 48Z" fill="#ffffff"/>
+<path transform="matrix(1,0,0,-1,883,884)" d="M139.42969 241 0 0H67L170.38303 179.3096 206 241H139.42969Z" fill="#ffffff"/>
+<path transform="matrix(1,0,0,-1,883,783)" d="M206 140 170.38303 78.3096 192 0H244C229.29799 54.868669 220.70201 85.13133 206 140Z" fill="#dec1bc"/>
+<path transform="matrix(1,0,0,-1,1127,817)" d="M0 34V34C18.777682 34 34 18.777682 34 0H0V34Z" fill="#ffffff"/>
+<path transform="matrix(1,0,0,-1,1081,884)" d="M0 21C0 46.405099 20.594902 67 46 67V0H0V21Z" fill="#ffffff"/>
 </svg>

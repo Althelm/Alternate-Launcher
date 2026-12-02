@@ -9,13 +9,19 @@ app.setName('Alternate Launcher');
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) app.quit();
 else {
-  let window;
+  let window, splash;
   app.on('second-instance', () => {
     if (!window) return;
     if (window.isMinimized()) window.restore();
     window.focus();
   });
   app.whenReady().then(async () => {
+    splash = new BrowserWindow({ width: 500, height: 258, frame: false, resizable: false,
+      center: true, show: false, backgroundColor: '#211813',
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true } });
+    await splash.loadFile(path.join(app.getAppPath(), 'desktop', 'splash.html'));
+    splash.show();
+    await new Promise(resolve => setTimeout(resolve, 150));
     // Keep storage compatible with the previous standalone build.
     globalThis.__BUNDLED__ = true;
     // Chromium учитывает системные настройки сети и прокси Windows.
@@ -28,7 +34,7 @@ else {
     await session.defaultSession.cookies.set({ url, name: 'al_session', value: token, httpOnly: true, sameSite: 'strict' });
     window = new BrowserWindow({
       width: 1420, height: 920, minWidth: 840, minHeight: 600,
-      backgroundColor: '#081321', title: 'Alternate Launcher', autoHideMenuBar: true,
+      backgroundColor: '#1b1411', title: 'Alternate Launcher', autoHideMenuBar: true,
       show: false,
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
     });
@@ -49,7 +55,7 @@ else {
     window.webContents.on('will-navigate', (event, target) => {
       if (new URL(target).origin !== localOrigin) { event.preventDefault(); external(target); }
     });
-    window.once('ready-to-show', () => window.show());
+    window.once('ready-to-show', () => { window.show(); if (splash && !splash.isDestroyed()) splash.close(); });
     await window.loadURL(url);
     if (process.env.AL_DESKTOP_SMOKE_FILE) {
       const response = await window.webContents.executeJavaScript("fetch('/api/health').then(r => r.json())");
@@ -96,6 +102,7 @@ else {
     }
   }).catch(async (err) => {
     console.error(err);
+    if (splash && !splash.isDestroyed()) splash.close();
     if (process.env.AL_DESKTOP_SMOKE_FILE) {
       await fs.writeFile(process.env.AL_DESKTOP_SMOKE_FILE + '.error', String(err?.stack || err)).catch(() => {});
     } else dialog.showErrorBox('Не удалось запустить Alternate Launcher', String(err?.stack || err));

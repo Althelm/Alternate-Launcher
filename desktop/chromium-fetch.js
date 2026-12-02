@@ -2,10 +2,11 @@
 import { net } from 'electron';
 import { Readable } from 'node:stream';
 
-export function chromiumFetch(url, { signal } = {}) {
+export function chromiumFetch(url, { signal, method = 'GET', headers = {}, body = null } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason || new Error('Отменено'));
-    const req = net.request({ url, method: 'GET', redirect: 'manual', credentials: 'omit' });
+    const req = net.request({ url, method, redirect: 'manual', credentials: 'omit' });
+    for (const [name, value] of Object.entries(headers)) req.setHeader(name, value);
     let settled = false;
     const abort = () => { req.abort(); if (!settled) { settled = true; reject(signal.reason || new Error('Отменено')); } };
     signal?.addEventListener('abort', abort, { once: true });
@@ -28,6 +29,7 @@ export function chromiumFetch(url, { signal } = {}) {
       signal?.removeEventListener('abort', abort);
       if (!settled) { settled = true; reject(error); }
     });
+    if (body) req.write(body);
     req.end();
   });
 }

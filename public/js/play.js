@@ -58,10 +58,10 @@ export async function ensureVersionInstalled(versionId) {
 }
 
 /** Подбор и автоматическая установка Java через сервер лаунчера. */
-export async function ensureJava(major, component = null) {
+export async function ensureJava(major, component = null, instanceId = '') {
   major = Number(major);
   if (!major) throw new Error('Не удалось определить необходимую версию Java');
-  const info = await api(`/api/java?required=${major}`);
+  const info = await api(`/api/java?required=${major}${instanceId ? '&instanceId=' + encodeURIComponent(instanceId) : ''}`);
   if (info.java && info.java.major >= major) return info.java.major;
   const progress = progressOverlay(`Установка Java ${major}`);
   let closed = false;
@@ -110,7 +110,7 @@ export async function launchGame(opts) {
   // Автоустановка Java, соответствующей версии игры.
   if (!opts.skipJava) {
     const need = await api(`/api/java/required?versionId=${encodeURIComponent(versionId)}`);
-    await ensureJava(need.major, need.component);
+    await ensureJava(need.major, need.component, opts.instanceId);
   }
 
   const res = await api('/api/launch', {

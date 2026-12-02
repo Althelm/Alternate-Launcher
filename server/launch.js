@@ -12,7 +12,7 @@ import { state, pushHistory, getInstance } from './store.js';
 import { bundledJavas, javaForMajor } from './java.js';
 
 const LAUNCHER_NAME = 'alternate-launcher';
-const LAUNCHER_VERSION = '1.2.1';
+const LAUNCHER_VERSION = '1.3.0-beta.1';
 
 const OS_KEY = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
 const OS_NAME = OS_KEY;
@@ -344,8 +344,11 @@ export function findJava(wantMajor = 0) {
 export async function buildCommand(opts) {
   const {
     versionId, account, extraGameArgs = [], demo, customResolution, quickPlay,
-    preset = {}, instanceId = '',
+    preset: requestedPreset = {}, instanceId = '',
   } = opts;
+  const instance = instanceId ? getInstance(instanceId) : null;
+  if (instanceId && !instance) throw new Error('Сборка не найдена');
+  const preset = { ...requestedPreset, ...(instance?.overrides || {}) };
 
   const chain = await resolveChain(versionId);
   const v = mergeVersions(chain);
@@ -411,7 +414,7 @@ export async function buildCommand(opts) {
   const userJvm = tokenize(preset.jvmArgs ?? state.settings.jvmArgs);
   const gcArgs = gcFlags(state.settings.gc);
 
-  const mem = state.settings.memory || { min: 1024, max: 4096 };
+  const mem = preset.memory || state.settings.memory || { min: 1024, max: 4096 };
   const needJava = requiredJava(v);
   const java = preset.javaPath ? inspectJava(preset.javaPath) : findJava(needJava);
   if (!java || java.major < needJava) {

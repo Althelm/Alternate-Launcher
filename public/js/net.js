@@ -179,7 +179,9 @@ export async function downloadPlan(files, { onProgress, signal, concurrency = 6 
     for (let attempt = 0; attempt < 3; attempt++) {
       if (signal?.aborted) throw new Error('Отменено');
       try {
-        const r = await nf(f.url, { onProgress: (d) => { /* мелкие без пофайлового прогресса */ } });
+        const sources = f.urls?.length ? f.urls : [f.url];
+        const url = sources[attempt % sources.length];
+        const r = await nf(url, { onProgress: (d) => { /* мелкие без пофайлового прогресса */ } });
         if (!r.ok) throw new Error(`HTTP ${r.status} для ${f.url}`);
         if (f.sha1) {
           const h = await sha1Hex(r.bytes);

@@ -1,18 +1,18 @@
 // Версии: весь манифест Mojang (от альф до свежайших снапшотов), установка, Fabric/Quilt.
 import { api, nf } from '../net.js';
-import { S, loadManifest, fetchVersionJson, refreshInstalled, setSelectedVersion } from '../state.js';
+import { S, loadManifest, fetchVersionJson, refreshInstalled, setSelectedVersion, setSelectedInstance } from '../state.js';
 import { esc, toast, fmtBytes, openModal, confirmDialog, debounce } from '../ui.js';
 import { ensureVersionInstalled, ensureVersionFiles } from '../play.js';
 import { ic } from '../icons.js';
 import { px } from '../pixel-icons.js';
 
-let filter = 'all';
+let filter = 'release';
 let query = '';
 
 export async function render(root) {
   root.innerHTML = `
     <div class="view-head">
-      <div><h1>Версии</h1><p>Все официальные версии: релизы, снапшоты, беты и альфы — от самых первых до последних.</p></div>
+      <div><h1>Версии</h1><p>Запускайте обычный Minecraft. Для игры с модами создайте отдельную сборку.</p></div>
       <div class="actions">
         <button class="btn" id="v-refresh">${ic('refresh')} Обновить список</button>
       </div>
@@ -39,10 +39,10 @@ export async function render(root) {
     manifest = await loadManifest();
     loading.classList.add('hidden');
   } catch (e) {
-    loading.className = 'banner err';
-    loading.innerHTML = `Не удалось получить список версий: ${esc(e.message)}. <button class="btn xs" id="v-retry" style="margin-left:8px">Повторить</button>`;
-    root.querySelector('#v-retry').onclick = () => render(root);
-    return;
+    loading.className = 'banner info';
+    loading.textContent = 'Нет соединения: показываем только установленные версии.';
+    manifest = { versions: S.installed.filter(v => !v.inheritsFrom), latest: {} };
+    filter = 'installed';
   }
 
   const installedMap = new Map(S.installed.map((v) => [v.id, v]));
@@ -66,7 +66,7 @@ export async function render(root) {
   function draw() {
     const rows = manifest.versions.filter(matches);
     root.querySelector('#v-count').textContent = `${rows.length} версий`;
-    listEl.innerHTML = rows.slice(0, 400).map((v) => {
+    listEl.innerHTML = rows.slice(0, 60).map((v) => {
       const inst = installedMap.get(v.id);
       const t = typeOf(v);
       const typeLabel = t === 'release' ? 'релиз' : t === 'snapshot' ? 'снапшот' : 'старая';
@@ -76,7 +76,7 @@ export async function render(root) {
         <div class="v-head">
           <div class="v-ico">${ico}</div>
           <div class="grow" style="min-width:0">
-            <div class="title mono v-id">${esc(v.id)}</div>
+            <div class="title v-id">Minecraft ${esc(v.id)}</div>
             <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:5px">
               ${inst ? '<span class="badge installed">установлена</span>' : ''}
               <span class="badge ${t}">${typeLabel}</span>
@@ -85,19 +85,20 @@ export async function render(root) {
             </div>
           </div>
         </div>
-        <div class="meta">sha1: ${esc((v.sha1 || '').slice(0, 10))}… · ${new Date(v.time).toLocaleDateString('ru-RU')}</div>
+        <div class="meta">${v.time ? new Date(v.time).toLocaleDateString('ru-RU') : 'Сохранено на этом устройстве'}</div>
         <div class="v-act">
-          ${inst ? `<button class="btn sm primary" data-act="play">${ic('play')} Играть</button>` : `<button class="btn sm primary" data-act="install">${ic('download')} Установить</button>`}
+          <button class="btn sm primary" data-act="play">${ic('play')} ${inst ? 'Играть' : 'Установить и играть'}</button>
           ${inst ? `<button class="btn sm" data-act="loader" title="Fabric/Quilt">${ic('puzzle')}</button>` : ''}
           ${inst ? `<button class="btn sm danger" data-act="del" title="Удалить">${ic('trash')}</button>` : ''}
         </div>
       </div>`;
-    }).join('') + (rows.length > 400 ? `<div class="muted small" style="padding:10px">Показаны первые 400 из ${rows.length}. Уточните поиск.</div>` : '');
+    }).join('') + (rows.length > 60 ? `<div class="muted small" style="padding:10px">Показаны первые 60 из ${rows.length}. Уточните поиск.</div>` : '');
 
     listEl.querySelectorAll('.vtile').forEach((el) => {
       const id = el.dataset.id;
       el.querySelector('[data-act="install"]')?.addEventListener('click', () => install(id, el));
       el.querySelector('[data-act="play"]')?.addEventListener('click', async () => {
+        setSelectedInstance('');
         setSelectedVersion(id);
         try {
           const { launchGame } = await import('../play.js');
@@ -133,7 +134,7 @@ export async function render(root) {
     loading.textContent = 'Обновление манифеста…';
     loading.classList.remove('hidden');
     try {
-      await loadManifest({ force: true });
+      manifest = await loadManifest({ force: true });
       await refreshInstalled();
       loading.classList.add('hidden');
       draw();

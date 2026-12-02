@@ -27,6 +27,9 @@ export function openModal({ title, sub = '', body, actions = [], wide = false, o
   overlay.className = 'modal-overlay';
   const modal = document.createElement('div');
   modal.className = 'modal' + (wide ? ' wide' : '');
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-label', title || 'Диалог');
   modal.innerHTML = `
     <h2>${esc(title)}</h2>
     ${sub ? `<div class="m-sub">${sub}</div>` : ''}
@@ -35,14 +38,29 @@ export function openModal({ title, sub = '', body, actions = [], wide = false, o
   overlay.appendChild(modal);
   root.appendChild(overlay);
 
+  const previousFocus = document.activeElement;
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKeydown);
     overlay.remove();
+    if (previousFocus?.isConnected) previousFocus.focus();
     onClose && onClose();
   };
+  function onKeydown(e) {
+    if (root.lastElementChild !== overlay) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = [...modal.querySelectorAll('button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')].filter(el => el.getClientRects().length);
+    if (!focusable.length) { e.preventDefault(); modal.focus(); return; }
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+  }
+  modal.tabIndex = -1;
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-  document.addEventListener('keydown', function onEsc(e) {
-    if (e.key === 'Escape') { document.removeEventListener('keydown', onEsc); close(); }
-  });
+  document.addEventListener('keydown', onKeydown);
 
   const bodyEl = modal.querySelector('.m-body');
   if (typeof body === 'string') bodyEl.innerHTML = body;
@@ -63,6 +81,7 @@ export function openModal({ title, sub = '', body, actions = [], wide = false, o
     actionsEl.appendChild(b);
   }
   if (!actions.length) actionsEl.remove();
+  requestAnimationFrame(() => { if (!closed && root.lastElementChild === overlay) (modal.querySelector('input:not([type=hidden]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href]') || modal).focus(); });
   return { close, modal, body: bodyEl };
 }
 

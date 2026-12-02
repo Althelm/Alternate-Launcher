@@ -14,6 +14,7 @@ import * as quickplay from './views/quickplay.js';
 import * as instances from './views/instances.js';
 import * as accounts from './views/accounts.js';
 import * as settings from './views/settings.js';
+import * as scan from './views/scan.js';
 import * as launchcfg from './views/launchcfg.js';
 
 bindNet(nf);
@@ -28,6 +29,7 @@ const ROUTES = {
   '-sep': { sep: true },
   accounts: { title: 'Аккаунты', icon: () => ic('user', 19), render: accounts.render },
   launchcfg: { title: 'Запуск', icon: () => ic('sliders', 19), render: launchcfg.render },
+  scan: { title: 'Проверка файлов', icon: () => ic('shield', 19), render: scan.render },
   settings: { title: 'Настройки', icon: () => ic('settings', 19), render: settings.render },
 };
 
@@ -40,7 +42,8 @@ function renderNav() {
   const nav = $('#nav');
   nav.innerHTML = '';
   for (const [key, r] of Object.entries(ROUTES)) {
-    if (r.sep) { const s = document.createElement('div'); s.className = 'nav-sep'; nav.appendChild(s); continue; }
+    if (r.sep) { const s = document.createElement('div'); s.className = 'nav-label'; s.textContent = 'ЛАУНЧЕР'; nav.appendChild(s); continue; }
+    if (key === 'home') { const s = document.createElement('div'); s.className = 'nav-label'; s.textContent = 'ИГРА'; nav.appendChild(s); }
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'nav-item' + (currentRoute() === key ? ' active' : '');

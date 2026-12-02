@@ -6,7 +6,7 @@ import { UPLOADS } from './util.js';
 import { extractJavaArchive } from './java.js';
 
 const LIMIT = 512 * 1024 * 1024;
-const HOSTS = new Set(['api.adoptium.net', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'piston-meta.mojang.com', 'piston-data.mojang.com', 'launchermeta.mojang.com']);
+const HOSTS = new Set(['api.adoptium.net', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'piston-meta.mojang.com', 'piston-data.mojang.com', 'launchermeta.mojang.com', 'maven.minecraftforge.net', 'maven.neoforged.net']);
 
 export async function trustedFetch(url, { fetchImpl = globalThis.__launcherFetch || fetch, signal, timeout = 90000 } = {}) {
   for (let i = 0; i < 8; i++) {

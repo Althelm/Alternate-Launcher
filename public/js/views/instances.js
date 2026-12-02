@@ -1,10 +1,11 @@
 // Сборки: свои инстансы с изолированной папкой, импорт из ZIP, управление файлами.
 import { api, nf, downloadPlan } from '../net.js';
-import { S, refreshInstances, setSelectedInstance, setSelectedVersion, instanceById } from '../state.js';
+import { S, refreshInstances, setSelectedInstance, setSelectedVersion, instanceById, loadManifest } from '../state.js';
 import { esc, toast, fmtAgo, confirmDialog, openModal, progressOverlay } from '../ui.js';
 import { launchGame, ensureVersionInstalled, ensureVersionFiles } from '../play.js';
 import { ic } from '../icons.js';
 import { px } from '../pixel-icons.js';
+import { installLoaderProfile } from '../loaders.js';
 
 export async function render(root) {
   await refreshInstances();
@@ -93,34 +94,37 @@ export async function render(root) {
   }, 60); };
 }
 
-function openCreate() {
+async function openCreate() {
   const m = openModal({
-    title: 'Новая сборка',
-    body: `
-      <div class="field"><label>Название</label><input class="input" id="c-name" placeholder="Мой пакет"></div>
-      <div class="field"><label>Версия игры</label>
-        <select class="input" id="c-ver">
-          ${S.installed.length ? S.installed.map((v) => `<option value="${esc(v.id)}" ${v.id === S.selectedVersion ? 'selected' : ''}>${esc(v.id)}</option>`).join('')
-            : '<option value="">— сначала установите версию —</option>'}
-        </select></div>
-      <div class="field"><label>Описание</label><input class="input" id="c-desc" placeholder="необязательно"></div>`,
-    actions: [
-      { label: 'Отмена', ghost: true },
-      { label: 'Создать', primary: true, onClick: async (close) => {
-        const name = m.body.querySelector('#c-name').value.trim();
-        const version = m.body.querySelector('#c-ver').value;
-        const description = m.body.querySelector('#c-desc').value.trim();
-        if (!name) throw new Error('Введите название');
-        if (!version) throw new Error('Выберите версию');
-        const r = await api('/api/instances', { method: 'POST', body: { name, version, description } });
-        await refreshInstances();
-        close();
-        toast('Сборка создана', name);
-        const { rerender } = await import('../app.js');
-        rerender();
-      } },
-    ],
+    title: 'Создать сборку',
+    sub: 'Своя папка для модов, миров и настроек. Начните с версии Minecraft и загрузчика.',
+    body: `<div class="field"><label>Название сборки</label><input class="input" id="c-name" placeholder="Например, Мой уютный мир" maxlength="64"></div>
+      <div class="field"><label>Версия Minecraft</label><select class="input" id="c-ver"><option value="">Загружаем версии…</option></select></div>
+      <div class="field"><label>Загрузчик модов</label><select class="input" id="c-loader"><option value="vanilla">Без модов — обычный Minecraft</option><option value="fabric">Fabric</option><option value="quilt">Quilt</option><option value="forge">Forge</option><option value="neoforge">NeoForge</option></select><div class="hint">Для модов выберите загрузчик, который указан на странице мода.</div></div>
+      <div class="field"><label>Описание <span class="muted">необязательно</span></label><input class="input" id="c-desc" placeholder="Для чего эта сборка?"></div><div id="c-status" class="hint" role="status"></div>`,
+    actions: [{ label: 'Отмена', ghost: true }, { label: 'Создать сборку', primary: true, onClick: async close => {
+      const name = m.body.querySelector('#c-name').value.trim();
+      const game = m.body.querySelector('#c-ver').value;
+      const loader = m.body.querySelector('#c-loader').value;
+      if (!name) throw new Error('Введите название сборки');
+      if (!game) throw new Error('Выберите версию Minecraft');
+      m.body.querySelector('#c-status').textContent = 'Подготавливаем версию и загрузчик…';
+      const version = await installLoaderProfile(loader, game);
+      const result = await api('/api/instances', { method:'POST', body: { name, version, description:m.body.querySelector('#c-desc').value.trim() } });
+      if (loader !== 'vanilla') await api('/api/instances/update', { method:'POST', body: { id:result.instance.id, patch: { loader } } });
+      await refreshInstances(); setSelectedInstance(result.instance.id); setSelectedVersion(version);
+      close(); toast('Сборка готова', name); const { rerender } = await import('../app.js'); rerender();
+    } }],
   });
+  const sel = m.body.querySelector('#c-ver');
+  try {
+    const manifest = await loadManifest();
+    const versions = manifest.versions.filter(v => v.type === 'release' || v.type === 'snapshot').slice(0, 120);
+    sel.innerHTML = versions.map(v => `<option value="${esc(v.id)}" ${v.id === manifest.latest.release ? 'selected' : ''}>${esc(v.id)}${v.id === manifest.latest.release ? ' · последняя стабильная' : v.type === 'snapshot' ? ' · снимок' : ''}</option>`).join('');
+  } catch {
+    const installed = S.installed.filter(v => !v.inheritsFrom);
+    sel.innerHTML = installed.length ? installed.map(v => `<option value="${esc(v.id)}">${esc(v.id)} · установлена</option>`).join('') : '<option value="">Нет списка версий — проверьте интернет</option>';
+  }
 }
 
 function openEdit(inst) {
@@ -133,6 +137,8 @@ function openEdit(inst) {
           ${S.installed.map((v) => `<option value="${esc(v.id)}" ${v.id === inst.version ? 'selected' : ''}>${esc(v.id)}</option>`).join('')}
         </select></div>
       <div class="field"><label>Описание</label><input class="input" id="e-desc" value="${esc(inst.description || '')}"></div>
+      <div class="field"><label>Память для этой сборки, МБ</label><input class="input" type="number" id="e-memory" min="512" max="65536" value="${esc(inst.overrides?.memory?.max || '')}" placeholder="По общим настройкам"><div class="hint">Пустое поле — использовать общую настройку.</div></div>
+      <div class="field"><label>Своя Java для этой сборки</label><input class="input" id="e-java" value="${esc(inst.overrides?.javaPath || '')}" placeholder="Автоматически"><div class="hint">Укажите путь к java.exe только при необходимости.</div></div>
       <div class="field"><label>Иконка (PNG, до 100 КБ)</label><input type="file" id="e-icon" accept="image/png" class="input" style="padding:6px"></div>`,
     actions: [
       { label: 'Отмена', ghost: true },
@@ -141,7 +147,12 @@ function openEdit(inst) {
         const version = m.body.querySelector('#e-ver').value;
         const description = m.body.querySelector('#e-desc').value.trim();
         const iconFile = m.body.querySelector('#e-icon').files[0];
-        await api('/api/instances/update', { method: 'POST', body: { id: inst.id, patch: { name, version, description } } });
+        const value = m.body.querySelector('#e-memory').value.trim();
+        const overrides = { ...(inst.overrides || {}) };
+        if (value) { const max = Number(value); if (!Number.isInteger(max) || max < 512 || max > 65536) throw new Error('Память должна быть от 512 до 65536 МБ'); overrides.memory = { min: Math.min(1024, max), max }; } else delete overrides.memory;
+        const javaPath = m.body.querySelector('#e-java').value.trim();
+        if (javaPath) overrides.javaPath = javaPath; else delete overrides.javaPath;
+        await api('/api/instances/update', { method: 'POST', body: { id: inst.id, patch: { name, version, description, overrides } } });
         if (iconFile) {
           if (iconFile.size > 100 * 1024) throw new Error('Иконка больше 100 КБ');
           await fetch(`/api/instances/${inst.id}/icon`, { method: 'POST', body: iconFile });
