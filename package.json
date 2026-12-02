@@ -1,6 +1,6 @@
 {
   "name": "alternate-launcher",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Alternate Launcher — Minecraft-лаунчер: версии, мастерская (Modrinth/CurseForge), друзья, быстрая игра, сборки из ZIP, аккаунты, настройки и кастомизация запуска.",
   "type": "module",
   "main": "server/index.js",

@@ -12,7 +12,7 @@ import { state, pushHistory, getInstance } from './store.js';
 import { bundledJavas, javaForMajor } from './java.js';
 
 const LAUNCHER_NAME = 'alternate-launcher';
-const LAUNCHER_VERSION = '1.0.0';
+const LAUNCHER_VERSION = '1.0.1';
 
 const OS_KEY = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
 const OS_NAME = OS_KEY;

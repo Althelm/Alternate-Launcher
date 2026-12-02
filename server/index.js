@@ -48,7 +48,7 @@ function asyncRoute(fn) {
 
 // ---------- здоровье / инфо ----------
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, name: 'Alternate Launcher', version: '1.0.0', time: Date.now() });
+  res.json({ ok: true, name: 'Alternate Launcher', version: '1.0.1', time: Date.now() });
 });
 
 app.get('/api/launcher-info', asyncRoute(async (req, res) => {
