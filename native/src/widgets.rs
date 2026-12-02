@@ -27,13 +27,13 @@ pub fn icon(p: &Painter, kind: Icon, center: Pos2, color: Color32) {
         Icon::Home => { line((-7., -1.), (0., -7.)); line((0., -7.), (7., -1.)); line((-5., -2.), (-5., 6.)); line((-5., 6.), (5., 6.)); line((5., 6.), (5., -2.)); line((-1.5, 6.), (-1.5, 2.)); line((-1.5, 2.), (1.5, 2.)); line((1.5, 2.), (1.5, 6.)); }
         Icon::Versions => { p.rect_stroke(box_rect(-6., -6., 6., 6.), 1., s); line((-6., -2.), (6., -2.)); line((-1., -2.), (-1., 6.)); }
         Icon::Box => { line((0., -7.), (6., -4.)); line((6., -4.), (6., 4.)); line((6., 4.), (0., 7.)); line((0., 7.), (-6., 4.)); line((-6., 4.), (-6., -4.)); line((-6., -4.), (0., -7.)); line((-6., -4.), (0., -1.)); line((6., -4.), (0., -1.)); line((0., -1.), (0., 7.)); }
-        Icon::World => { p.circle_stroke(center, 6.3, s); line((-6., 0.), (6., 0.)); p.line(vec![at(0., -6.), at(-2.5, -3.), at(-3., 0.), at(-2.5, 3.), at(0., 6.)], s); p.line(vec![at(0., -6.), at(2.5, -3.), at(3., 0.), at(2.5, 3.), at(0., 6.)], s); }
-        Icon::User => { p.circle_stroke(at(0., -3.), 3., s); p.line(vec![at(-6., 7.), at(-5., 3.), at(-2., 1.), at(2., 1.), at(5., 3.), at(6., 7.)], s); }
+        Icon::World => { p.circle_stroke(center, 6.3, s); line((-6., 0.), (6., 0.)); p.add(egui::Shape::line(vec![at(0., -6.), at(-2.5, -3.), at(-3., 0.), at(-2.5, 3.), at(0., 6.)], s)); p.add(egui::Shape::line(vec![at(0., -6.), at(2.5, -3.), at(3., 0.), at(2.5, 3.), at(0., 6.)], s)); }
+        Icon::User => { p.circle_stroke(at(0., -3.), 3., s); p.add(egui::Shape::line(vec![at(-6., 7.), at(-5., 3.), at(-2., 1.), at(2., 1.), at(5., 3.), at(6., 7.)], s)); }
         Icon::Sliders => { for x in [-5., 0., 5.] { line((x, -7.), (x, 7.)); } p.circle_filled(at(-5., -2.), 2., SURFACE); p.circle_stroke(at(-5., -2.), 2., s); p.circle_filled(at(0., 3.), 2., SURFACE); p.circle_stroke(at(0., 3.), 2., s); p.circle_filled(at(5., -3.), 2., SURFACE); p.circle_stroke(at(5., -3.), 2., s); }
         Icon::Puzzle => { p.rect_stroke(box_rect(-6., -6., 6., 6.), 2., s); p.circle_stroke(at(0., -6.), 2., s); p.circle_stroke(at(6., 1.), 2., s); }
-        Icon::Bolt => { p.line(vec![at(1., -7.), at(-5., 1.), at(-1., 1.), at(-2., 7.), at(5., -2.), at(1., -2.), at(1., -7.)], s); }
-        Icon::Friends => { p.circle_stroke(at(-2., -3.), 2.5, s); p.circle_stroke(at(4., -2.), 2., s); p.line(vec![at(-7., 6.), at(-6., 3.), at(-3., 1.), at(0., 1.), at(3., 3.), at(4., 6.)], s); line((5., 2.), (7., 4.)); }
-        Icon::Shield => { p.line(vec![at(0., -7.), at(6., -4.), at(5., 2.), at(0., 7.), at(-5., 2.), at(-6., -4.), at(0., -7.)], s); }
+        Icon::Bolt => { p.add(egui::Shape::line(vec![at(1., -7.), at(-5., 1.), at(-1., 1.), at(-2., 7.), at(5., -2.), at(1., -2.), at(1., -7.)], s)); }
+        Icon::Friends => { p.circle_stroke(at(-2., -3.), 2.5, s); p.circle_stroke(at(4., -2.), 2., s); p.add(egui::Shape::line(vec![at(-7., 6.), at(-6., 3.), at(-3., 1.), at(0., 1.), at(3., 3.), at(4., 6.)], s)); line((5., 2.), (7., 4.)); }
+        Icon::Shield => { p.add(egui::Shape::line(vec![at(0., -7.), at(6., -4.), at(5., 2.), at(0., 7.), at(-5., 2.), at(-6., -4.), at(0., -7.)], s)); }
         Icon::Settings => { p.circle_stroke(center, 6., s); p.circle_stroke(center, 2.2, s); for (x,y) in [(0.,-8.),(0.,8.),(-8.,0.),(8.,0.)] { p.circle_filled(at(x,y), 1., color); } }
         Icon::Clock => { p.circle_stroke(center, 6., s); line((0., -4.), (0., 0.)); line((0., 0.), (3., 2.)); }
     }
