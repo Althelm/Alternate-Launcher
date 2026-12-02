@@ -12,7 +12,7 @@ import { state, pushHistory, getInstance } from './store.js';
 import { bundledJavas, javaForMajor } from './java.js';
 
 const LAUNCHER_NAME = 'alternate-launcher';
-const LAUNCHER_VERSION = '1.1.0';
+const LAUNCHER_VERSION = '1.2.0';
 
 const OS_KEY = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'osx' : 'linux';
 const OS_NAME = OS_KEY;
@@ -134,7 +134,7 @@ export function mergeVersions(chain) {
     }
   }
 
-  const javaVersion = child.javaVersion || root.javaVersion || null;
+  const javaVersion = chain.find(v => v.javaVersion?.majorVersion)?.javaVersion || null;
   const assetIndex = child.assetIndex || root.assetIndex || null;
   const assets = child.assets || root.assets || null;
   const logging = child.logging || root.logging || null;
@@ -280,69 +280,57 @@ function evalArgValue(arg, features) {
   return null;
 }
 
-/**
- * Поиск Java. С `wantMajor` — сначала точная сборка (в т.ч. скачанная
- * лаунчером в DATA/java), затем совпадение по пути, иначе любая рабочая.
- */
+/** Проверяет исполняемый файл Java и возвращает обнаруженную версию. */
+export function inspectJava(bin) {
+  if (!bin || typeof bin !== 'string') return null;
+  try {
+    const r = spawnSync(bin, ['-version'], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+    const text = (r.stderr || '') + (r.stdout || '');
+    if (r.error || r.status !== 0 || !/version/i.test(text)) return null;
+    const major = parseJavaMajor(text);
+    return major ? { path: bin, major, raw: text.split('\n')[0].trim() } : null;
+  } catch { return null; }
+}
+
+/** Выбирает точную версию или более новую, но никогда не устаревшую. */
 export function findJava(wantMajor = 0) {
+  wantMajor = Number(wantMajor) || 0;
   if (wantMajor) {
-    const b = javaForMajor(wantMajor);
-    if (b) return { path: b.path, major: b.major, raw: 'bundled', bundled: true };
+    const bundled = javaForMajor(wantMajor);
+    if (bundled) return { path: bundled.path, major: bundled.major, raw: 'bundled', bundled: true };
   }
   const candidates = [];
   if (state.settings.javaPath) candidates.push(state.settings.javaPath);
   for (const j of bundledJavas()) candidates.push(j.path);
-  if (process.env.JAVA_HOME) {
-    candidates.push(path.join(process.env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java'));
-  }
-  const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['java'], { encoding: 'utf8' });
-  if (which.status === 0 && which.stdout) {
-    const first = which.stdout.split(/\r?\n/)[0].trim();
-    if (first) candidates.push(first);
-  }
+  const bin = process.platform === 'win32' ? 'java.exe' : 'java';
+  if (process.env.JAVA_HOME) candidates.push(path.join(process.env.JAVA_HOME, 'bin', bin));
+  const which = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['java'], { encoding: 'utf8', windowsHide: true });
+  if (which.status === 0 && which.stdout) candidates.push(...which.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean));
   const home = os.homedir();
-  const common = [
-    '/usr/lib/jvm/default/bin/java',
-    '/usr/lib/jvm/java-21-openjdk/bin/java',
-    '/usr/lib/jvm/java-17-openjdk/bin/java',
-    '/usr/lib/jvm/java-11-openjdk/bin/java',
-    '/usr/lib/jvm/java-8-openjdk/bin/java',
-    'C:\\Program Files\\Java\\jre21\\bin\\java.exe',
-    'C:\\Program Files\\Java\\jre17\\bin\\java.exe',
-    'C:\\Program Files\\Eclipse Adoptium\\jre-21.0.4.7-hotspot\\bin\\java.exe',
-    'C:\\Program Files\\Microsoft\\jdk-21.0.4.7-hotspot\\bin\\java.exe',
-    path.join(home, '.jdks'),
-  ];
-  candidates.push(...common);
-  // сканируем ~/.jdks и /usr/lib/jvm
-  for (const dir of [path.join(home, '.jdks'), '/usr/lib/jvm']) {
+  const dirs = [path.join(home, '.jdks'), '/usr/lib/jvm'];
+  if (process.platform === 'win32') {
+    for (const base of [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean)) {
+      for (const vendor of ['Java', 'Eclipse Adoptium', 'Microsoft', 'Zulu', 'Amazon Corretto']) dirs.push(path.join(base, vendor));
+    }
+  }
+  for (const dir of dirs) {
     try {
       for (const e of fs.readdirSync(dir)) {
-        candidates.push(path.join(dir, e, 'bin', 'java'));
-        candidates.push(path.join(dir, e, 'Contents', 'Home', 'bin', 'java'));
+        candidates.push(path.join(dir, e, 'bin', bin));
+        candidates.push(path.join(dir, e, 'Contents', 'Home', 'bin', bin));
       }
-    } catch { /* нет каталога */ }
+    } catch { /* каталог отсутствует */ }
   }
-
-  const seen = new Set();
-  let firstAny = null;
+  const seen = new Set(); let compatible = null;
   for (const c of candidates) {
     if (!c || seen.has(c)) continue;
     seen.add(c);
-    try {
-      if (!fs.existsSync(c) && c.includes(path.sep)) continue;
-    } catch { continue; }
-    const r = spawnSync(c, ['-version'], { encoding: 'utf8', timeout: 5000 });
-    const text = (r.stderr || '') + (r.stdout || '');
-    if (r.error || !/version/.test(text)) continue;
-    const major = parseJavaMajor(text);
-    if (!major) continue;
-    const hit = { path: c, major, raw: text.split('\n')[0].replace(/^.*"(.*?)"$/, '$1') };
-    if (wantMajor && major === Number(wantMajor)) return hit;
-    if (!firstAny) firstAny = hit;
-    if (!wantMajor) return hit; // прежнее поведение: первая рабочая
+    const hit = inspectJava(c);
+    if (!hit) continue;
+    if (!wantMajor || hit.major === wantMajor) return hit;
+    if (hit.major > wantMajor && (!compatible || hit.major < compatible.major)) compatible = hit;
   }
-  return firstAny;
+  return compatible;
 }
 
 export async function buildCommand(opts) {
@@ -417,7 +405,14 @@ export async function buildCommand(opts) {
 
   const mem = state.settings.memory || { min: 1024, max: 4096 };
   const needJava = requiredJava(v);
-  const javaBin = preset.javaPath || findJava(needJava)?.path || 'java';
+  const java = preset.javaPath ? inspectJava(preset.javaPath) : findJava(needJava);
+  if (!java || java.major < needJava) {
+    const detail = java ? `Найдена Java ${java.major}, но она слишком старая.` : 'Подходящая Java не найдена.';
+    const error = new Error(`Для ${v.id} нужна Java ${needJava} или новее. ${detail} Установите подходящую Java или проверьте путь в настройках запуска.`);
+    error.status = 400;
+    throw error;
+  }
+  const javaBin = java.path;
 
   const argv = [];
   argv.push(`-Xms${Math.max(64, Number(mem.min) || 1024)}M`);
@@ -468,6 +463,7 @@ export async function buildCommand(opts) {
     mainClass: v.mainClass,
     version: { id: v.id, rootId: v.rootId, type: v.type },
     javaRequired: requiredJava(v),
+    javaFound: java,
     env: preset.env || {},
     classpathCount: map.classpath.split(path.delimiter).length,
     displayCommand: full.map(shellQuote).join(' '),
@@ -621,7 +617,7 @@ export function startRun({ cmd, account, instanceId, versionId, worldName, serve
 
   let proc;
   try {
-    proc = spawn(java, args, { cwd: cmd.cwd, env: { ...process.env, ...(cmd.env || {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    proc = spawn(java, args, { cwd: cmd.cwd, env: { ...process.env, ...(cmd.env || {}) }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (e) {
     throw new Error('Не удалось запустить Java: ' + e.message);
   }

@@ -24,19 +24,35 @@ import {
 import {
   prepare, buildCommand, startRun, stopRun, runs, findJava, saveVersionJson,
   versionsDir, instanceGameDir, patchOptions, wsClients, requiredJava, loadVersionJson,
-  supportsQuickPlay, supportsServerArg,
+  supportsQuickPlay, supportsServerArg, resolveChain, mergeVersions,
 } from './launch.js';
 import { analyzePack, applyPack, uploadPath } from './packs.js';
 import { readServersDat, readLevelDat } from './nbt.js';
 import { handleConnection, listFriends, addFriendLocal, deleteFriend, friendCode, peersOnline } from './friends.js';
 import { refreshMicrosoft, uploadSkinToMojang } from './auth.js';
 import { bundledJavas, extractJavaArchive, JAVA_DIR } from './java.js';
+import { installTemurin } from './java-install.js';
 import AdmZip from 'adm-zip';
 import { accountSkinPath, listRecentSkins, recentSkinPath, saveSkin, seedRecentSkins } from './skins.js';
 
-const PORT = Number(process.env.PORT || 3000);
+const PORT = process.env.AL_DESKTOP ? 0 : Number(process.env.PORT || 3000);
 const app = express();
 app.disable('x-powered-by');
+// Desktop-сервер доступен только окну приложения с непредсказуемой сессионной cookie.
+const desktopToken = process.env.AL_DESKTOP_TOKEN || '';
+delete process.env.AL_DESKTOP_TOKEN;
+function desktopAuthorized(req) {
+  if (!process.env.AL_DESKTOP) return true;
+  const host = req.headers.host || '';
+  const origin = req.headers.origin;
+  const expected = `127.0.0.1:${server.address()?.port}`;
+  if (host !== expected || (origin && origin !== `http://${expected}`)) return false;
+  const cookie = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith('al_session='));
+  const supplied = cookie?.slice('al_session='.length) || '';
+  const a = Buffer.from(supplied); const b = Buffer.from(desktopToken);
+  return !!desktopToken && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+app.use((req, res, next) => desktopAuthorized(req) ? next() : res.sendStatus(403));
 app.use(express.json({ limit: '100mb' }));
 
 // ---------- утилиты ----------
@@ -49,7 +65,7 @@ function asyncRoute(fn) {
 
 // ---------- здоровье / инфо ----------
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, name: 'Alternate Launcher', version: '1.1.0', time: Date.now() });
+  res.json({ ok: true, name: 'Alternate Launcher', version: '1.2.0', time: Date.now() });
 });
 
 app.get('/api/launcher-info', asyncRoute(async (req, res) => {
@@ -117,11 +133,12 @@ app.post('/api/presets/active', asyncRoute(async (req, res) => {
 
 // ---------- Java (встроенная + автозагрузка) ----------
 app.get('/api/java', (req, res) => {
-  res.json({ ok: true, java: findJava(), installed: bundledJavas(), dir: JAVA_DIR });
+  const required = Number(req.query.required) || 0;
+  res.json({ ok: true, java: findJava(required), installed: bundledJavas(), dir: JAVA_DIR });
 });
 
 app.get('/api/java/required', asyncRoute(async (req, res) => {
-  const v = await loadVersionJson(String(req.query.versionId || ''));
+  const v = mergeVersions(await resolveChain(String(req.query.versionId || '')));
   ok(res, { major: requiredJava(v) });
 }));
 
@@ -136,6 +153,13 @@ app.post('/api/java/upload', express.raw({ type: '*/*', limit: '80mb' }), (req, 
   else fs.appendFileSync(dest, buf);
   ok(res, { size: fs.statSync(dest).size });
 });
+
+app.post('/api/java/install', asyncRoute(async (req, res) => {
+  const controller = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+  const result = await installTemurin(req.body?.major, { signal: controller.signal });
+  if (!controller.signal.aborted) ok(res, result);
+}));
 
 app.post('/api/java/extract', asyncRoute(async (req, res) => {
   const { file, major } = req.body || {};
@@ -256,7 +280,7 @@ app.post('/api/versions/delete', asyncRoute(async (req, res) => {
 
 app.post('/api/versions/prepare', asyncRoute(async (req, res) => {
   const plan = await prepare(req.body || {});
-  try { plan.javaRequired = requiredJava(await loadVersionJson(String(req.body.versionId))); } catch { plan.javaRequired = 0; }
+  try { plan.javaRequired = requiredJava(mergeVersions(await resolveChain(String(req.body.versionId)))); } catch { plan.javaRequired = 0; }
   ok(res, plan);
 }));
 
@@ -289,7 +313,6 @@ app.post('/api/launch', asyncRoute(async (req, res) => {
   if (!account) throw new Error('Нет аккаунта — добавьте его на вкладке «Аккаунты»');
   if (!b.versionId) throw new Error('Не выбрана версия');
 
-  const java = findJava();
   const preset = { ...activePreset(), ...(b.presetOverrides || {}) };
   const quickPlay = b.worldName ? 'singleplayer' : b.serverAddress ? 'multiplayer' : null;
   const cmd = await buildCommand({
@@ -337,9 +360,8 @@ app.post('/api/launch', asyncRoute(async (req, res) => {
     runId: run.id,
     command: cmd.displayCommand,
     javaRequired: cmd.javaRequired,
-    javaFound: java,
-    warning: warn2 || (!java ? 'Java не найдена — укажите путь к java в настройках' :
-      (java.major < cmd.javaRequired ? `Найдена Java ${java.major}, версии ${cmd.javaRequired}+ может потребоваться` : null)),
+    javaFound: cmd.javaFound,
+    warning: warn2,
   });
 }));
 
@@ -788,7 +810,7 @@ app.use((req, res, next) => {
 
 // ---------- HTTP + WS ----------
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => desktopAuthorized(req) });
 wss.on('connection', (ws) => {
   wsClients.add(ws);
   handleConnection(ws);
@@ -812,25 +834,23 @@ function openBrowser(url) {
   } catch { /* нет браузера — не страшно */ }
 }
 
-server.on('error', (e) => {
-  if (e && e.code === 'EADDRINUSE') {
-    // Уже запущен — просто открываем его в браузере.
-    openBrowser(`http://localhost:${PORT}/`);
-    process.exit(0);
-  }
-  log('server error:', e && e.message);
-  process.exit(1);
+export const serverReady = new Promise((resolve, reject) => {
+  server.once('error', (e) => {
+    if (!process.env.AL_DESKTOP && e?.code === 'EADDRINUSE') openBrowser(`http://localhost:${PORT}/`);
+    log('server error:', e?.message);
+    reject(e);
+  });
+  server.listen(PORT, process.env.AL_DESKTOP ? '127.0.0.1' : '0.0.0.0', () => {
+    const port = server.address().port;
+    const url = `http://${process.env.AL_DESKTOP ? '127.0.0.1' : 'localhost'}:${port}/`;
+    log(`Alternate Launcher: ${url} (data: ${DATA}${IS_COMPILED ? ', bundled' : ', dev'})`);
+    const j = findJava();
+    log(j ? `Java: ${j.path} (major ${j.major})` : 'Java не найдена — установите её и укажите в настройках');
+    if (!process.env.AL_DESKTOP && (IS_COMPILED || process.env.AL_OPEN_BROWSER)) openBrowser(url);
+    resolve({ server, wss, url });
+  });
 });
-
-server.listen(PORT, '0.0.0.0', () => {
-  const url = `http://localhost:${PORT}/`;
-  log(`Alternate Launcher: ${url} (data: ${DATA}${IS_COMPILED ? ', exe' : ', dev'})`);
-  const j = findJava();
-  log(j ? `Java: ${j.path} (major ${j.major})` : 'Java не найдена — установите её и укажите в настройках');
-  // EXE при двойном клике сам открывает интерфейс в браузере.
-  if (IS_COMPILED) openBrowser(url);
-  else if (process.env.AL_OPEN_BROWSER) openBrowser(url);
-});
+serverReady.catch(() => { if (!process.env.AL_DESKTOP) process.exit(1); });
 
 process.on('uncaughtException', (e) => log('uncaught:', e && e.stack || e));
 process.on('unhandledRejection', (e) => log('unhandled:', e && e.stack || e));

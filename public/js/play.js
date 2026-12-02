@@ -9,6 +9,7 @@ export async function ensureVersionFiles(versionId, opts = {}) {
   const progress = progressOverlay(`Подготовка ${versionId}`);
   progress.update({ sub: 'Анализ необходимых файлов…' });
   try {
+    let complete = false;
     for (let round = 0; round < 8; round++) {
       if (progress.signal.aborted) throw new Error('Отменено');
       const plan = await api('/api/versions/prepare', {
@@ -22,6 +23,7 @@ export async function ensureVersionFiles(versionId, opts = {}) {
       });
       if (plan.done) {
         progress.update({ sub: 'Все файлы на месте ✓', doneBytes: 1, totalBytes: 1 });
+        complete = true;
         break;
       }
       progress.update({ sub: `Скачивание: ${plan.files.length} файлов, ${fmtBytes(plan.totalBytes)}` });
@@ -30,6 +32,7 @@ export async function ensureVersionFiles(versionId, opts = {}) {
         onProgress: (p) => progress.update({ ...p, sub: `Скачивание ${versionId}…` }),
       });
     }
+    if (!complete) throw new Error('Не удалось подготовить все файлы версии; проверьте подключение и повторите попытку.');
     await refreshInstalled();
     return true;
   } catch (e) {
@@ -54,73 +57,28 @@ export async function ensureVersionInstalled(versionId) {
   await refreshInstalled();
 }
 
-/**
- * Автоустановка нужной Java (Eclipse Adoptium Temurin).
- * Браузер запрашивает каталог Adoptium и скачивает архив, сервер распаковывает
- * его в DATA/java — после чего findJava(major) подхватывает сборку автоматически.
- */
+/** Подбор и автоматическая установка Java через сервер лаунчера. */
 export async function ensureJava(major) {
   major = Number(major);
-  if (!major) return null;
-  const info = await api('/api/java');
-  if ((info.installed || []).some((j) => j.major === major)) return major;
-  if (info.java && info.java.major === major) return major;
-
+  if (!major) throw new Error('Не удалось определить необходимую версию Java');
+  const info = await api(`/api/java?required=${major}`);
+  if (info.java && info.java.major >= major) return info.java.major;
   const progress = progressOverlay(`Установка Java ${major}`);
   try {
-    progress.update({ sub: 'Запрос каталога Adoptium Temurin…' });
-    const platform = S.info?.platform || (navigator.userAgent.includes('Windows') ? 'win32' : 'linux');
-    const osName = platform === 'win32' ? 'windows' : platform === 'darwin' ? 'mac' : 'linux';
-    const arm = S.info?.arch === 'arm64' || /aarch64|arm/i.test(navigator.userAgent);
-    const archName = arm ? 'aarch64' : 'x64';
-    const listUrl = `https://api.adoptium.net/v3/assets/latest/${major}/hotspot` +
-      `?architecture=${archName}&image_type=jre&os=${osName}&vendor=eclipse`;
-    const lr = await nf(listUrl);
-    if (!lr.ok) throw new Error(`Adoptium API: HTTP ${lr.status}`);
-    const arr = await lr.json();
-    if (!Array.isArray(arr) || !arr.length) throw new Error(`Сборка Java ${major} для этой системы не найдена`);
-    const pkg = arr[0].binary.package;
-    if (progress.signal.aborted) throw new Error('Отменено');
-
-    progress.update({ sub: `Скачивание ${pkg.name}…`, doneBytes: 0, totalBytes: pkg.size || 0 });
-    const dl = await nf(pkg.link, {
-      onProgress: (d, t) => progress.update({
-        sub: `Скачивание ${pkg.name}…`, doneBytes: d, totalBytes: t || pkg.size || 0,
-      }),
+    progress.update({ sub: 'Скачиваем и проверяем подходящую Java. Это может занять несколько минут…' });
+    const response = await fetch('/api/java/install', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ major }), signal: progress.signal,
     });
-    if (!dl.ok) throw new Error(`Скачивание Java: HTTP ${dl.status}`);
-    const bytes = dl.bytes;
-    if (progress.signal.aborted) throw new Error('Отменено');
-
-    progress.update({ sub: 'Передача архива лаунчеру…', doneBytes: 0, totalBytes: bytes.length });
-    const file = `jre-${major}-${Date.now()}${pkg.name.endsWith('.zip') ? '.zip' : '.tar.gz'}`;
-    const CH = 4 * 1024 * 1024;
-    for (let i = 0; i < bytes.length; i += CH) {
-      if (progress.signal.aborted) throw new Error('Отменено');
-      const part = bytes.subarray(i, i + CH);
-      await api('/api/java/upload', {
-        method: 'POST',
-        body: new Blob([part]),
-        headers: { 'Content-Type': 'application/octet-stream', 'x-file': file, 'x-first': i === 0 ? '1' : '0' },
-      });
-      progress.update({
-        sub: `Передача архива ${Math.min(i + CH, bytes.length) >> 20} / ${bytes.length >> 20} МБ…`,
-        doneBytes: Math.min(i + CH, bytes.length), totalBytes: bytes.length,
-      });
-    }
-
-    progress.update({ sub: 'Распаковка и проверка Java…' });
-    const ex = await api('/api/java/extract', { method: 'POST', body: { file, major } });
-    toast('Java установлена', `Java ${major} → ${ex.path}`);
-    if (S.info) S.info.java = { path: ex.path, major: ex.major };
-    progress.close();
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.ok === false) throw new Error(result.error || `HTTP ${response.status}`);
+    toast('Java установлена', `Java ${result.major} готова к запуску`);
+    if (S.info) S.info.java = { path: result.path, major: result.major };
     return major;
   } catch (e) {
-    if (e.message === 'Отменено') { progress.close(); throw e; }
-    progress.fail(e.message);
-    setTimeout(() => progress.close(), 6000);
-    throw e;
-  }
+    if (e.name === 'AbortError' || e.message === 'Отменено') throw new Error('Отменено');
+    throw new Error(`Не удалось установить Java ${major}: ${e.message}. Проверьте интернет или укажите путь к подходящей Java в настройках.`);
+  } finally { progress.close(); }
 }
 
 /**
@@ -147,15 +105,8 @@ export async function launchGame(opts) {
 
   // Автоустановка нужной Java под версию игры (Adoptium Temurin).
   if (!opts.skipJava) {
-    const need = await api(`/api/java/required?versionId=${encodeURIComponent(versionId)}`).catch(() => null);
-    if (need && need.major) {
-      try {
-        await ensureJava(need.major);
-      } catch (e) {
-        if (e.message === 'Отменено') throw e;
-        toast('Java', `Не удалось автоматически установить Java ${need.major}: ${e.message}`, 'warn', 8000);
-      }
-    }
+    const need = await api(`/api/java/required?versionId=${encodeURIComponent(versionId)}`);
+    await ensureJava(need.major);
   }
 
   const res = await api('/api/launch', {

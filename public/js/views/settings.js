@@ -32,10 +32,11 @@ export async function render(root) {
           </div>
           <div class="hint">${java ? `Найдена: <b class="mono">${esc(java.path)}</b> · major ${java.major}` : '<b class="danger-txt">Java не найдена в системе</b> — игра не запустится.'}</div>
         </div>
-        <div class="hint">Нужная версия <b>скачивается автоматически</b> при запуске игры (Eclipse Adoptium Temurin). Для версий 1.20.5+ — Java 21, 1.18–1.20.4 — 17, 1.17 — 16, 1.16 и старше — 8.</div>
+        <div class="hint">Нужная версия <b>скачивается автоматически</b> при запуске игры (Eclipse Adoptium Temurin). Необходимая версия определяется по данным Minecraft; новые версии могут требовать Java 25.</div>
         <div class="field mt">
           <label>Скачать встроенной Java</label>
           <div class="row">
+            <button class="btn sm" data-javadl="25">${ic('download')} Java 25</button>
             <button class="btn sm" data-javadl="21">${ic('download')} Java 21</button>
             <button class="btn sm" data-javadl="17">${ic('download')} Java 17</button>
             <button class="btn sm" data-javadl="16">${ic('download')} Java 16</button>

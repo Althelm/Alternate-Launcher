@@ -1,5 +1,5 @@
 // Встроенная Java: скан установленных сборок, распаковка zip/tar.gz (Adoptium Temurin).
-// Архивы скачивает браузер (nf → Adoptium API), сервер хранит и распаковывает.
+// Архивы скачивает сервер, проверяя SHA-256 перед распаковкой.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -41,7 +41,7 @@ export function findBin(root) {
 
 function majorOf(bin) {
   try {
-    const r = spawnSync(bin, ['-version'], { encoding: 'utf8', timeout: 6000 });
+    const r = spawnSync(bin, ['-version'], { encoding: 'utf8', timeout: 6000, windowsHide: true });
     const text = (r.stderr || '') + (r.stdout || '');
     if (r.error || !/version/.test(text)) return 0;
     return parseJavaMajor(text);
@@ -83,57 +83,67 @@ export function extractJavaArchive(file, major) {
   fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(dest, { recursive: true });
 
-  const head = Buffer.alloc(4);
-  const fd = fs.openSync(file, 'r');
-  fs.readSync(fd, head, 0, 4, 0);
-  fs.closeSync(fd);
-  const isZip = head[0] === 0x50 && head[1] === 0x4b; // PK
+  try {
+    const head = Buffer.alloc(4);
+    const fd = fs.openSync(file, 'r');
+    try { fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+    const isZip = head[0] === 0x50 && head[1] === 0x4b;
+    if (isZip) new AdmZip(file).extractAllTo(dest, true);
+    else untar(zlib.gunzipSync(fs.readFileSync(file)), dest);
 
-  if (isZip) {
-    new AdmZip(file).extractAllTo(dest, true);
-  } else {
-    const buf = zlib.gunzipSync(fs.readFileSync(file));
-    untar(buf, dest);
-  }
-
-  const bin = findBin(dest);
-  if (!bin) { fs.rmSync(dest, { recursive: true, force: true }); throw new Error('В архиве нет bin/java'); }
-  const got = majorOf(bin);
-  if (got !== major) {
+    const bin = findBin(dest);
+    if (!bin) throw new Error('В архиве нет bin/java');
+    const got = majorOf(bin);
+    if (got !== major) throw new Error(`В архиве Java ${got}, ожидалась ${major}`);
+    scanCache.at = 0;
+    return { path: bin, major: got, dir: dest };
+  } catch (e) {
     fs.rmSync(dest, { recursive: true, force: true });
-    throw new Error(`В архиве Java ${got}, ожидалась ${major}`);
+    throw e;
   }
-  scanCache.at = 0; // сброс кэша
-  return { path: bin, major: got, dir: dest };
 }
 
 /** Минимальный ustar-распаковщик (для .tar.gz Temurin). Безопасен: без «..» и абсолютных путей. */
 function untar(buf, dest) {
   let off = 0;
+  const links = [];
+  const root = path.resolve(dest);
+  const inside = (p) => p === root || p.startsWith(root + path.sep);
   while (off + 512 <= buf.length) {
     const header = buf.subarray(off, off + 512);
     if (header.every((b) => b === 0)) break;
     const name = str(header, 0, 100);
     const size = parseInt(str(header, 124, 12).trim() || '0', 8) || 0;
+    const mode = parseInt(str(header, 100, 8).trim() || '0', 8) & 0o777;
     const type = String.fromCharCode(header[156]) || '0';
     const prefix = str(header, 345, 155);
+    const linkname = str(header, 157, 100);
     off += 512;
     const full = prefix ? `${prefix}/${name}` : name;
     const data = buf.subarray(off, off + size);
     off += Math.ceil(size / 512) * 512;
-
     if (!full || full.includes('\0')) continue;
     const rel = full.replace(/^\.\//, '');
-    if (rel.startsWith('/') || rel.split('/').includes('..')) continue; // anti traversal
-    const out = path.join(dest, rel);
+    if (rel.startsWith('/') || rel.split('/').includes('..')) continue;
+    const out = path.resolve(root, rel);
+    if (!inside(out)) continue;
     if (type === '5' || full.endsWith('/')) {
       fs.mkdirSync(out, { recursive: true });
     } else if (type === '0' || type === '\0' || type === '') {
       fs.mkdirSync(path.dirname(out), { recursive: true });
-      fs.writeFileSync(out, data);
+      fs.writeFileSync(out, data, { mode: mode || 0o644 });
+    } else if (type === '2' && linkname && !path.isAbsolute(linkname)) {
+      const target = path.resolve(path.dirname(out), linkname);
+      if (inside(target)) links.push({ out, linkname });
     }
   }
+  // Ссылки создаются после файлов, чтобы архив не мог записать через них за пределы папки.
+  for (const { out, linkname } of links) {
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    if (!fs.existsSync(out)) fs.symlinkSync(linkname, out);
+  }
 }
+
 function str(buf, off, len) {
   return buf.subarray(off, off + len).toString('utf8').replace(/\0.*$/s, '');
 }

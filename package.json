@@ -1,20 +1,21 @@
 {
   "name": "alternate-launcher",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Alternate Launcher — Minecraft-лаунчер: версии, мастерская (Modrinth/CurseForge), друзья, быстрая игра, сборки из ZIP, аккаунты, настройки и кастомизация запуска.",
   "type": "module",
-  "main": "server/index.js",
+  "main": "desktop/main.js",
   "scripts": {
     "start": "node scripts/embed-public.js && node server/index.js",
     "dev": "node scripts/embed-public.js && node --watch server/index.js",
     "embed": "node scripts/embed-public.js",
     "logo": "node scripts/gen-logo.js",
     "fonts": "node scripts/copy-fonts.js",
-    "build:exe": "node scripts/embed-public.js && node scripts/build-exe.js",
-    "build:linux": "node scripts/embed-public.js && node scripts/build-exe.js linux"
+    "build:exe": "npm run build:desktop",
+    "build:linux": "node scripts/embed-public.js && node scripts/build-exe.js linux",
+    "build:desktop": "npm run embed && electron-builder --win portable --x64"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "@fontsource/onest": "^5.3.1",
@@ -24,6 +25,32 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "bun": "^1.4.5"
+    "bun": "^1.4.5",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.althelm.alternatelauncher",
+    "productName": "Alternate Launcher",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/**/*",
+      "server/**/*",
+      "package.json",
+      "!server/bundle-entry.js"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "artifactName": "AlternateLauncher.exe",
+      "signAndEditExecutable": false
+    },
+    "portable": {
+      "artifactName": "AlternateLauncher.exe"
+    }
   }
 }

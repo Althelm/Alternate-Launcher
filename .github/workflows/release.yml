@@ -1,49 +1,79 @@
 name: Release
-
-# Сборка бинарников и публикация ассетов релиза на GitHub.
-# Запускается по тегу v*: релиз создаётся/находится (draft), файлы заливаются,
-# затем релиз публикуется. Загрузка идёт с раннера GitHub — из песочницы
-# sandbox хост uploads.github.com недоступен.
 on:
   push:
-    tags:
-      - 'v*'
-
+    tags: ['v*']
 permissions:
   contents: write
-
 jobs:
-  release:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --test
+      - name: Download and validate Java 25
+        shell: pwsh
+        run: |
+          $env:ALTERNATE_LAUNCHER_HOME = Join-Path $env:RUNNER_TEMP 'al-java-home'
+          node scripts/smoke-java.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Windows desktop app
+        run: npm run build:desktop
+      - name: Smoke test portable app
+        shell: pwsh
+        run: |
+          $env:ALTERNATE_LAUNCHER_HOME = Join-Path $env:RUNNER_TEMP 'al-smoke-home'
+          $env:AL_DESKTOP_SMOKE_FILE = Join-Path $env:RUNNER_TEMP 'al-smoke.json'
+          $p = Start-Process -FilePath (Resolve-Path 'dist/AlternateLauncher.exe') -PassThru
+          try { Wait-Process -Id $p.Id -Timeout 180 -ErrorAction Stop } catch { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'Desktop app smoke test timed out' }
+          if (!(Test-Path $env:AL_DESKTOP_SMOKE_FILE)) { throw 'Desktop app did not load its UI and API' }
+          $health = Get-Content $env:AL_DESKTOP_SMOKE_FILE | ConvertFrom-Json
+          if (!$health.ok -or $health.version -ne '1.2.0') { throw 'Unexpected app health response' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop
+          path: dist/AlternateLauncher.exe
+          if-no-files-found: error
+  linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-
-      - name: Установка зависимостей
-        run: npm ci
-
-      - name: Проверка аккаунтов, скинов и интерфейса
-        run: node --test tests/*.test.js
-
-      - name: Сборка EXE (Windows x64, cross-compile)
-        run: npm run build:exe
-
-      - name: Сборка Linux x64
-        run: npm run build:linux
-
-      - name: Публикация релиза с файлами
+      - run: npm ci
+      - run: node --test
+      - run: npm run build:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-binary
+          path: dist/alternate-launcher
+          if-no-files-found: error
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-desktop
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-binary
+          path: dist
+      - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Alternate Launcher ${TAG}" --generate-notes
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Alternate Launcher ${TAG}" --generate-notes
           fi
-          gh release upload "$TAG" dist/AlternateLauncher.exe dist/alternate-launcher --clobber
-          gh release edit "$TAG" --draft=false --latest
-          gh release view "$TAG" --json isDraft,assets -q '{draft: .isDraft, assets: [.assets[].name]}'
+          gh release upload "$TAG" dist/AlternateLauncher.exe dist/alternate-launcher --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
